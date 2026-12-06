@@ -314,6 +314,7 @@ npm test                  # offline, against tests/fake-agent.mjs
 npm run typecheck
 npm run test:live          # real vibe-acp, spends three minimal turns
 npm run test:live:provider # real vibe-acp, spends two minimal turns
+npm run test:live:verify   # real vibe-acp, spends four minimal turns
 ```
 
 `test:live` costs three turns because it checks the paths the offline suite can
@@ -327,6 +328,17 @@ the stream incrementally rather than at the end, and that a second turn in the
 same transcript kept the same ACP session and billed only its own delta out of
 the cumulative total. `PI_VIBE_LIVE_MODEL` picks the model (default:
 `mistral-medium-latest` or another fast one).
+
+`test:live:verify` covers the three behaviors the offline suite can only simulate,
+each of which can affect user data: a changed launch profile must rebuild through
+the new binary instead of reusing the warm worker, a turn that fails after
+`session/prompt` was dispatched must not be replayed, and an idle reap must put
+back the `~/.vibe/config.toml` a turn really wrote. It spawns every agent through
+a small stdio proxy that records pids, exits, and each `session/prompt` frame, so
+"the new binary served turn 2" and "nothing was replayed" are measured from
+outside the extension rather than read from its own report. The config file is
+snapshotted first, compared byte for byte at the end, and written back if a run
+leaves it changed.
 
 `PI_VIBE_ACP_CLIENT_NAME` overrides the ACP client identity (default `pi`),
 which is the knob the metering experiment in [docs/metering.md](docs/metering.md)
