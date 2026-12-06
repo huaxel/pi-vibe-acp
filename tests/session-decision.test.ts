@@ -495,7 +495,8 @@ async function startExtension(dir: string): Promise<ExtensionHarness> {
   };
 }
 
-/** Run a test body with `VIBE_ACP_BIN` set, restoring it afterwards. */async function withBin<T>(bin: string, fn: () => Promise<T>): Promise<T> {
+/** Run a test body with `VIBE_ACP_BIN` set, restoring it afterwards. */
+async function withBin<T>(bin: string, fn: () => Promise<T>): Promise<T> {
   const previous = process.env.VIBE_ACP_BIN;
   process.env.VIBE_ACP_BIN = bin;
   try {
