@@ -5,3 +5,6 @@ dist/
 *.tgz
 .worksheets/
 .pi/
+!/.pi/
+/.pi/*
+!/.pi/todos/
