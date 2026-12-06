@@ -357,6 +357,58 @@ test("describeSessionDecision states the reason, its age, and any close", () => 
   );
 });
 
+/**
+ * Why the two end-to-end shim tests cannot run on Windows.
+ *
+ * The harness has to hand the extension a binary path with no argv, so the
+ * fake agent is reached through a `#!/bin/sh` shim. Windows has no shebang
+ * support, and a `.cmd` shim cannot stand in: Node refuses to spawn `.cmd` or
+ * `.bat` without `shell: true` (EINVAL), while the extension spawns the agent
+ * without a shell on purpose so arguments are never re-parsed by `cmd.exe`.
+ * The invariants those tests guard are asserted on Windows by the
+ * `describeSessionDecision` redaction test below, which needs no child process.
+ */
+const WINDOWS_SHIM_REASON =
+  "needs a shebang shim; Windows cannot spawn a .cmd without a shell";
+
+test("a decision never renders text that came from the conversation or environment", {
+  // Runs everywhere, including Windows, where the two shim tests below cannot:
+  // the guard is structural, so it does not need a spawned agent.
+}, () => {
+  const base = {
+    detail: "the transcript continued the warm session",
+    reused: true,
+    at: 0,
+    sessionId: "session-1",
+  };
+  const reused = describeSessionDecision({ ...base, reason: "reused" }, 0);
+  assert.equal(reused, "reused · the transcript continued the warm session · 0ms ago");
+
+  // `/vibe` output ends up pasted into bug reports. A decision record carries a
+  // fixed detail string and flags, so even a record smeared with hostile fields
+  // must render exactly as the clean one.
+  const poisoned = {
+    ...base,
+    reason: "reused",
+    prompt: "PROMPT-TEXT-MUST-NOT-BE-LOGGED",
+    env: { MISTRAL_API_KEY: "sk-live-must-not-be-printed" },
+    error: SENTINEL,
+    transcript: [{ role: "user", content: "Second question" }],
+  } as unknown as Parameters<typeof describeSessionDecision>[0];
+  const rendered = describeSessionDecision(poisoned, 0);
+  assert.equal(rendered, reused);
+  assert.doesNotMatch(rendered, /PROMPT-TEXT-MUST-NOT-BE-LOGGED|sk-live|Second question/);
+  assert.doesNotMatch(rendered, new RegExp(SENTINEL));
+
+  // The failure wording names the fixed reason and the drop, never the error.
+  const failed = describeSessionDecision(
+    { ...base, reason: "cold-start", detail: "no warm session for this workspace", reused: false, dropped: "error" },
+    0,
+  );
+  assert.match(failed, /then closed after a turn failed/);
+  assert.doesNotMatch(failed, new RegExp(SENTINEL));
+});
+
 /** An executable ACP agent the `/vibe` handler can spawn knowing no argv. */
 function writeAgentShim(dir: string, ...extra: string[]): string {
   const shim = join(dir, "vibe-acp");
@@ -443,8 +495,7 @@ async function startExtension(dir: string): Promise<ExtensionHarness> {
   };
 }
 
-/** Run a test body with `VIBE_ACP_BIN` set, restoring it afterwards. */
-async function withBin<T>(bin: string, fn: () => Promise<T>): Promise<T> {
+/** Run a test body with `VIBE_ACP_BIN` set, restoring it afterwards. */async function withBin<T>(bin: string, fn: () => Promise<T>): Promise<T> {
   const previous = process.env.VIBE_ACP_BIN;
   process.env.VIBE_ACP_BIN = bin;
   try {
@@ -457,7 +508,7 @@ async function withBin<T>(bin: string, fn: () => Promise<T>): Promise<T> {
 
 test(
   "/vibe names why the last turn reused its session without quoting prompts or env",
-  { skip: process.platform === "win32" ? "needs an executable shim" : false },
+  { skip: process.platform === "win32" ? WINDOWS_SHIM_REASON : false },
   withTempDir(async (dir) => {
     const shim = writeAgentShim(dir, "--behavior", "provider-multi");
     const secret = "sk-live-must-not-be-printed";
@@ -491,7 +542,7 @@ test(
 
 test(
   "/vibe reports a failed turn without repeating the agent's error text",
-  { skip: process.platform === "win32" ? "needs an executable shim" : false },
+  { skip: process.platform === "win32" ? WINDOWS_SHIM_REASON : false },
   withTempDir(async (dir) => {
     const shim = writeAgentShim(dir, "--behavior", "exit-mid", "--error-sentinel", SENTINEL);
 
