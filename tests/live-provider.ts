@@ -41,7 +41,7 @@ import { VibeSessionPool } from "../extensions/lib/provider-session.js";
 
 const TIMEOUT_MS = 180_000;
 /** Prefer a fast model for the smoke; override with PI_VIBE_LIVE_MODEL. */
-const PREFERRED_MODELS = ["mistral-medium-latest", "zai-glm-5-3-flash"];
+const FAST_HINT = /medium|flash|small|mini/i;
 
 function fail(message: string): never {
   throw new Error(`live provider smoke failed: ${message}`);
@@ -145,7 +145,7 @@ for (const model of discovered) {
 const wanted = process.env.PI_VIBE_LIVE_MODEL?.trim();
 const model: VibeModel | undefined = wanted
   ? discovered.find((candidate) => candidate.id === wanted)
-  : PREFERRED_MODELS.map((id) => discovered.find((candidate) => candidate.id === id)).find(Boolean) ??
+  : discovered.find((candidate) => FAST_HINT.test(`${candidate.id} ${candidate.name}`)) ??
     discovered[0];
 if (!model) fail(`no discovered model matches PI_VIBE_LIVE_MODEL=${wanted}`);
 console.log("using model:", model.id);
@@ -168,10 +168,7 @@ const provider = createVibeProvider({
 });
 
 try {
-  await provider.auth.apiKey!.resolve({
-    ctx: { env: async (name) => process.env[name], fileExists: async () => false },
-    signal: new AbortController().signal,
-  });
+  provider.setEnv(process.env);
 
   const levels = getSupportedThinkingLevels(model);
   const reasoning = levels.find((level) => level !== "off");
@@ -300,13 +297,7 @@ async function verifyNativeApproval(model: VibeModel, reasoning: ThinkingLevel |
     },
   });
   try {
-    await provider.auth.apiKey!.resolve({
-      ctx: {
-        env: async (name) => name === "PI_VIBE_ACP_CLIENT_TOOLS" ? "1" : process.env[name],
-        fileExists: async () => false,
-      },
-      signal: new AbortController().signal,
-    });
+    provider.setEnv({ ...process.env, PI_VIBE_ACP_CLIENT_TOOLS: "1" });
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
     const events = await collect(provider.streamSimple!(
       model,
@@ -340,10 +331,7 @@ async function verifyDelegation(model: VibeModel, reasoning: ThinkingLevel | und
     ui: { hasUI: () => false },
   });
   try {
-    await provider.auth.apiKey!.resolve({
-      ctx: { env: async (name) => process.env[name], fileExists: async () => false },
-      signal: new AbortController().signal,
-    });
+    provider.setEnv(process.env);
 
     const messages: Message[] = [
       systemWithTools(),

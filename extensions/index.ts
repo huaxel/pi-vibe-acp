@@ -51,7 +51,7 @@ const vibeParameters = Type.Object({
     }),
   ),
   model: Type.Optional(
-    Type.String({ description: "Vibe model alias (for example mistral-large-4-0 or zai-glm-5-3)." }),
+    Type.String({ description: "Vibe model alias, spelled exactly as `vibe-acp` reports it." }),
   ),
   thinking: Type.Optional(
     Type.String({ description: "Reasoning level: off, low, medium, high, xhigh, or max." }),

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { modelFromDiscovery } from "../extensions/lib/provider-models.ts";
 import { MODEL } from "./fixtures/pi-context-extension.ts";
 
 const piCli = fileURLToPath(new URL("../node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js", import.meta.url));
@@ -30,6 +31,15 @@ test("Pi does not compact when ACP model-call spend exceeds a healthy context", 
       compaction: { enabled, reserveTokens: 16_384, keepRecentTokens: 64 },
     }));
     setCompaction(true);
+    // Pi resolves `--model` against its catalog before any refresh, and the provider no
+    // longer ships a static model list, so seed the cache a completed discovery leaves
+    // behind. The thinking levels match what the fixture agent advertises.
+    writeFileSync(join(state, "models-store.json"), JSON.stringify({
+      vibe: {
+        models: [modelFromDiscovery({ id: MODEL, name: MODEL, thinkingLevels: ["off", "low", "high"] })],
+        checkedAt: Date.now(),
+      },
+    }));
     const run = (...args: string[]): PiEvent[] => {
       const processResult = spawnSync(process.execPath, [
         piCli, "--no-extensions", "-e", extension, "--model", `vibe/${MODEL}`,

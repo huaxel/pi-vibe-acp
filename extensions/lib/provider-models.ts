@@ -27,6 +27,18 @@ const DEFAULT_MAX_TOKENS = 32_000;
 const WINDOW_UPDATE_GRACE_MS = 150;
 const WINDOW_PROBE_TIMEOUT_MS = 3_000;
 
+/**
+ * Models offered by the `vibe` provider.
+ *
+ * There is deliberately no static model catalogue. Vibe renames and retires aliases
+ * between releases (`mistral-large-4-0` became `mistral-large-4-0-3`, `zai-glm-5-3`
+ * became `glm-5-3`, `deepseek-v4-1-flash-1017` disappeared), so any list written here
+ * drifts from whatever `vibe-acp` actually advertises. A stale entry is worse than a
+ * missing one: Pi offers it, a user picks it, and the choice is persisted into
+ * `settings.enabledModels` and session files, where it later fails as
+ * `vibe has no model "<alias>"`. Only discovery and Pi's own cache of a discovery may
+ * name a model.
+ */
 export interface DiscoveredVibeModel {
   id: string;
   name: string;
@@ -34,36 +46,6 @@ export interface DiscoveredVibeModel {
   thinkingLevels: readonly string[];
   contextWindow?: number;
 }
-
-const FALLBACK_DISCOVERY: readonly DiscoveredVibeModel[] = [
-  {
-    id: "mistral-large-4-0",
-    name: "Mistral Large 4",
-    thinkingLevels: ["low", "medium", "high"],
-    contextWindow: 400_000,
-  },
-  {
-    id: "mistral-medium-latest",
-    name: "Mistral Medium",
-    thinkingLevels: ["off", "high"],
-    contextWindow: 202_144,
-  },
-  {
-    id: "zai-glm-5-3",
-    name: "GLM 5.3",
-    thinkingLevels: ["low", "high", "max"],
-  },
-  {
-    id: "zai-glm-5-3-flash",
-    name: "GLM 5.3 Flash",
-    thinkingLevels: ["low", "high", "max"],
-  },
-  {
-    id: "deepseek-v4-1-flash-1017",
-    name: "DeepSeek V4.1 Flash",
-    thinkingLevels: ["off", "low", "high", "max"],
-  },
-];
 
 /**
  * Build a Pi `thinkingLevelMap` matching the exact thinking levels Vibe advertises.
@@ -97,14 +79,10 @@ export function modelFromDiscovery(info: DiscoveredVibeModel): VibeModel {
     input: ["text"],
     // Billing belongs to Vibe's account/subscription rather than Pi's direct API meter.
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: info.contextWindow
-      ?? FALLBACK_DISCOVERY.find((fallback) => fallback.id === info.id)?.contextWindow
-      ?? DEFAULT_CONTEXT_WINDOW,
+    contextWindow: info.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
     maxTokens: DEFAULT_MAX_TOKENS,
   };
 }
-
-export const VIBE_FALLBACK_MODELS: readonly VibeModel[] = FALLBACK_DISCOVERY.map(modelFromDiscovery);
 
 export interface DiscoverVibeModelsOptions {
   cwd: string;

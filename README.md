@@ -5,7 +5,7 @@ Mistral Vibe for [Pi](https://pi.dev), over the
 
 Works in two ways:
 
-1. **Pi-native provider (`vibe`)**: Mistral Vibe models (`mistral-large-4-0`, `mistral-medium-latest`, `zai-glm-5-3`, `deepseek-v4-1-flash-1017`, etc.) appear directly in Pi's `/model` picker with per-model thinking levels, live streaming, and warm multi-turn ACP session reuse.
+1. **Pi-native provider (`vibe`)**: whatever models your installed `vibe-acp` advertises appear directly in Pi's `/model` picker with per-model thinking levels, live streaming, and warm multi-turn ACP session reuse. The list is discovered from the binary, never hardcoded, so it follows Vibe upgrades instead of drifting from them.
 2. **Delegation tool (`vibe`)**: hand a self-contained task to `vibe-acp` from any other model in Pi; Vibe runs its own agent loop with its own tools in the given directory and returns its final message plus token counts.
 
 ```text
@@ -113,7 +113,7 @@ Pi's conversation.
 | `cwd` | current dir | Working directory for the Vibe session. A leading `@` is stripped. |
 | `permission` | `approve` | How to answer Vibe's tool-permission requests: `approve` (no dialog), `ask` (prompt per pattern, needs a UI), `deny`. |
 | `mode` | Vibe's config | Vibe approval policy for the session: `ask`, `accept-edits`, `smart-approve`, `auto-approve`. |
-| `model` | Vibe's config | Vibe model alias, e.g. `mistral-large-4-0`. |
+| `model` | Vibe's config | Vibe model alias, spelled exactly as `vibe-acp` reports it. |
 | `thinking` | Vibe's config | `off`, `low`, `medium`, `high`, `xhigh`, `max`. |
 | `timeoutSeconds` | `900` | Inactivity timeout in seconds, 5–3600 (resets on agent activity, 2h hard cap). |
 
@@ -326,8 +326,8 @@ finish within the abort grace window, and leave no direct child process behind.
 `test:live:provider` drives the provider the way Pi does: it asserts text reached
 the stream incrementally rather than at the end, and that a second turn in the
 same transcript kept the same ACP session and billed only its own delta out of
-the cumulative total. `PI_VIBE_LIVE_MODEL` picks the model (default:
-`mistral-medium-latest` or another fast one).
+the cumulative total. `PI_VIBE_LIVE_MODEL` picks the model (default: the first discovered alias whose
+name looks fast — `medium` or `flash` — else the first one discovered).
 
 `test:live:verify` covers the three behaviors the offline suite can only simulate,
 each of which can affect user data: a changed launch profile must rebuild through

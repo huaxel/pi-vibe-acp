@@ -6,7 +6,6 @@ import test from "node:test";
 import type {
   AssistantMessage,
   AssistantMessageEvent,
-  AuthContext,
   Message,
   Model,
   ToolCall,
@@ -68,10 +67,6 @@ function toolResult(toolCallId: string, text: string, isError = false): ToolResu
 
 function fakeModel(id = "fake-one"): Model<typeof VIBE_API_ID> {
   return modelFromDiscovery({ id, name: `Fake (${id})`, thinkingLevels: ["off", "low", "high"] });
-}
-
-function authCtx(vars: Record<string, string | undefined> = {}): AuthContext {
-  return { env: async (name) => vars[name], fileExists: async () => false };
 }
 
 function transcript(messages: Message[]): TranscriptContext {
@@ -291,10 +286,7 @@ test("a tool request outside negotiated capabilities is refused rather than brid
       ui: { hasUI: () => false },
       args: [FAKE_AGENT, "--behavior", "client-tools"],
     });
-    await provider.auth.apiKey!.resolve({
-      ctx: authCtx({ VIBE_ACP_BIN: process.execPath, PI_VIBE_ACP_CLIENT_TOOLS: "1" }),
-      signal: new AbortController().signal,
-    });
+    provider.setEnv({ VIBE_ACP_BIN: process.execPath, PI_VIBE_ACP_CLIENT_TOOLS: "1" });
 
     const model = fakeModel("fake-one");
     const base: Message[] = [systemMessage("Stay brief.", ["write"]), userMessage("do it")];
@@ -335,10 +327,7 @@ test("a parked turn whose action never arrives rebuilds the workspace", async ()
       ui: { hasUI: () => false },
       args: [FAKE_AGENT, "--behavior", "client-tools", "--report", reportPath],
     });
-    await provider.auth.apiKey!.resolve({
-      ctx: authCtx({ VIBE_ACP_BIN: process.execPath, PI_VIBE_ACP_CLIENT_TOOLS: "1" }),
-      signal: new AbortController().signal,
-    });
+    provider.setEnv({ VIBE_ACP_BIN: process.execPath, PI_VIBE_ACP_CLIENT_TOOLS: "1" });
 
     const model = fakeModel("fake-one");
     const base: Message[] = [systemMessage("Stay brief.", ["write", "bash"]), userMessage("do it")];
@@ -388,10 +377,7 @@ test("Vibe's write and command become Pi tool calls, and Pi's results answer the
       ui: { hasUI: () => false },
       args: [FAKE_AGENT, "--behavior", "client-tools", "--report", reportPath],
     });
-    await provider.auth.apiKey!.resolve({
-      ctx: authCtx({ VIBE_ACP_BIN: process.execPath, PI_VIBE_ACP_CLIENT_TOOLS: "1" }),
-      signal: new AbortController().signal,
-    });
+    provider.setEnv({ VIBE_ACP_BIN: process.execPath, PI_VIBE_ACP_CLIENT_TOOLS: "1" });
 
     const model = fakeModel("fake-one");
     const base: Message[] = [systemMessage("Stay brief.", ["read", "write", "bash"]), userMessage("do it")];

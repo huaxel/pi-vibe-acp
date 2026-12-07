@@ -7,7 +7,6 @@ import {
   isRetryableAssistantError,
   type AssistantMessage,
   type AssistantMessageEvent,
-  type AuthContext,
   type Message,
   type Model,
   type TranscriptContext,
@@ -63,10 +62,6 @@ function userMessage(text: string): Message {
 
 function fakeModel(id = "fake-one"): Model<typeof VIBE_API_ID> {
   return modelFromDiscovery({ id, name: `Fake (${id})`, thinkingLevels: ["off", "low", "high"] });
-}
-
-function authCtx(vars: Record<string, string | undefined> = {}): AuthContext {
-  return { env: async (name) => vars[name], fileExists: async () => false };
 }
 
 function transcript(messages: Message[]): TranscriptContext {
@@ -233,10 +228,7 @@ test("a post-dispatch drop with zero updates reaches Pi as final and is not repl
     getSettings: () => ({ permission: "deny" }),
     args: [FAKE_AGENT, "--behavior", "exit-mid", "--report", reportPath],
   });
-  await provider.auth.apiKey!.resolve({
-    ctx: authCtx({ VIBE_ACP_BIN: process.execPath }),
-    signal: new AbortController().signal,
-  });
+  provider.setEnv({ VIBE_ACP_BIN: process.execPath });
 
   try {
     const events = await collectEvents(
@@ -276,10 +268,7 @@ test("a post-dispatch drop after output or agent tool activity is final", withTe
       getSettings: () => ({ permission: "deny" }),
       args: [FAKE_AGENT, "--behavior", behavior, "--report", reportPath],
     });
-    await provider.auth.apiKey!.resolve({
-      ctx: authCtx({ VIBE_ACP_BIN: process.execPath }),
-      signal: new AbortController().signal,
-    });
+    provider.setEnv({ VIBE_ACP_BIN: process.execPath });
 
     try {
       const events = await collectEvents(
@@ -340,10 +329,7 @@ test("an agent-rejected prompt is final", withTempDir(async (dir) => {
     getSettings: () => ({ permission: "deny" }),
     args: [FAKE_AGENT, "--behavior", "prompt-error"],
   });
-  await provider.auth.apiKey!.resolve({
-    ctx: authCtx({ VIBE_ACP_BIN: process.execPath }),
-    signal: new AbortController().signal,
-  });
+  provider.setEnv({ VIBE_ACP_BIN: process.execPath });
 
   try {
     const events = await collectEvents(
@@ -380,10 +366,7 @@ test("a warm session that fails after output is dropped, not resumed", withTempD
       spawnLog,
     ],
   });
-  await provider.auth.apiKey!.resolve({
-    ctx: authCtx({ VIBE_ACP_BIN: process.execPath }),
-    signal: new AbortController().signal,
-  });
+  provider.setEnv({ VIBE_ACP_BIN: process.execPath });
 
   const model = fakeModel();
   const firstTurn: Message[] = [userMessage("First question")];

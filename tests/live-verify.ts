@@ -223,10 +223,7 @@ function makeProvider(pool: VibeSessionPool, cwd: string) {
     ui: { hasUI: () => false, setStatus: () => undefined },
   });
   const useEnv = async (env: Record<string, string | undefined>): Promise<void> => {
-    await provider.auth.apiKey!.resolve({
-      ctx: { env: async (name: string) => env[name], fileExists: async () => false },
-      signal: new AbortController().signal,
-    });
+    provider.setEnv(env);
   };
   return { provider, useEnv };
 }

@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
+- Offer only the models the installed `vibe-acp` advertises. The provider used to
+  register a hardcoded catalogue (`mistral-large-4-0`, `mistral-medium-latest`,
+  `zai-glm-5-3`, `deepseek-v4-1-flash-1017`) as its baseline, and Pi never removes a
+  baseline model. Vibe had since renamed those aliases (`mistral-large-4-0-3`,
+  `mistral-medium-3.5`, `glm-5-3`) and dropped DeepSeek, so the picker could offer a
+  model that does not exist; choosing it persisted the id into
+  `settings.enabledModels` and sessions, which later failed as
+  `vibe has no model "deepseek-v4-1-flash-1017"`. The baseline is now empty: discovery
+  and Pi's cache of the last discovery are the only sources, so an upgrade or a
+  downgrade of Vibe changes the list in the same direction. Models cached from an
+  older discovery are pruned as soon as the binary answers. `VIBE_FALLBACK_MODELS` is
+  gone; anything importing it should take the model list from `discoverVibeModels`
+  instead.
+
+- Let tests supply the provider environment directly. `createVibeProvider` now returns a
+  handle with `setEnv`, and the suite uses it instead of driving `auth.apiKey.resolve`
+  with a fabricated `AuthContext`; thirty-odd call sites had encoded Pi's auth-context
+  shape, so an auth change would have broken tests that have nothing to do with auth.
+  Production behaviour is unchanged — the overlay is still written by
+  `auth.apiKey.check`/`.resolve`.
+
 ## [0.4.0] - 2026-12-05
 
 - Reuse a warm agent only when it was launched the same way. The pool keyed

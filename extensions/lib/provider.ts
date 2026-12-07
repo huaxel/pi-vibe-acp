@@ -22,7 +22,6 @@ import {
   isVibeAcpAvailable,
   VIBE_API_ID,
   VIBE_BASE_URL,
-  VIBE_FALLBACK_MODELS,
   VIBE_PROVIDER_ID,
   type VibeModel,
 } from "./provider-models.js";
@@ -169,16 +168,28 @@ function applyTurnUsage(
   output.usage.totalTokens = occupied;
 }
 
-export function createVibeProvider(deps: CreateVibeProviderOptions): Provider<typeof VIBE_API_ID> {
+/**
+ * The `vibe` provider, plus the seam tests use to supply the provider environment.
+ *
+ * In production `auth.apiKey.check`/`.resolve` read that environment out of Pi's auth
+ * context on every turn. Tests set it directly instead of fabricating an
+ * `AuthContext`, so a change to Pi's auth plumbing cannot break them.
+ */
+export type VibeProviderHandle = Provider<typeof VIBE_API_ID> & {
+  /** Replace the env overlay used by turns and by model discovery. */
+  setEnv(env: NodeJS.ProcessEnv | undefined): void;
+};
+
+export function createVibeProvider(deps: CreateVibeProviderOptions): VibeProviderHandle {
   return createVibeRuntime(deps).provider;
 }
 
 /** The provider plus the prewarm hook the extension host schedules. */
 export function createVibeRuntime(deps: CreateVibeProviderOptions): {
-  provider: Provider<typeof VIBE_API_ID>;
+  provider: VibeProviderHandle;
   prewarm: (model: Model<Api>) => Promise<void>;
 } {
-  let lastProviderEnv: ProviderEnv | undefined;
+  let lastProviderEnv: NodeJS.ProcessEnv | undefined;
   let discoveredIds: Set<string> | undefined;
 
   const mergedEnv = (): NodeJS.ProcessEnv => ({ ...process.env, ...lastProviderEnv });
@@ -473,7 +484,7 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
     return stream;
   }
 
-  const provider = createProvider({
+  const provider: VibeProviderHandle = Object.assign(createProvider({
     id: VIBE_PROVIDER_ID,
     name: "Mistral Vibe (ACP)",
     baseUrl: VIBE_BASE_URL,
@@ -504,7 +515,10 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
         },
       },
     },
-    models: VIBE_FALLBACK_MODELS,
+    // No static catalogue: see the note on `DiscoveredVibeModel`. Pi restores its
+    // cache of the last discovery first and then refreshes from the live binary, so
+    // an offline start still offers real models without inventing any.
+    models: [],
     async fetchModels({ signal }) {
       const startedAt = Date.now();
       const env = mergedEnv();
@@ -523,11 +537,17 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
       return models;
     },
     filterModels(models) {
+      // Also prunes Pi's cache of an older discovery, so a model Vibe retired (or one
+      // cached before an upgrade) stops being offered as soon as the binary answers.
       return discoveredIds ? models.filter((model) => discoveredIds!.has(model.id)) : models;
     },
     api: {
       stream: streamVibe,
       streamSimple: streamVibe,
+    },
+  }), {
+    setEnv(env: NodeJS.ProcessEnv | undefined) {
+      lastProviderEnv = env;
     },
   });
   return { provider, prewarm };

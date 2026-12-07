@@ -18,6 +18,7 @@ import {
   type VibeProviderTurnOptions,
 } from "../extensions/lib/provider-session.js";
 import { FAKE_AGENT } from "./helpers.js";
+import type { VibeProviderHandle } from "../extensions/lib/provider.js";
 
 const REPORT = "report.json";
 /** Planted in an agent failure: output shown to a user must never carry it. */
@@ -434,7 +435,7 @@ interface ExtensionHarness {
 async function startExtension(dir: string): Promise<ExtensionHarness> {
   const notifications: string[] = [];
   const hooks = new Map<string, (event: unknown, ctx: unknown) => Promise<void>>();
-  let provider: { auth: { apiKey: { resolve: (args: unknown) => Promise<unknown> } }; streamSimple?: Function } | undefined;
+  let provider: VibeProviderHandle | undefined;
   let handler: ((args: string, ctx: unknown) => Promise<void>) | undefined;
 
   const host = {
@@ -470,13 +471,7 @@ async function startExtension(dir: string): Promise<ExtensionHarness> {
   return {
     notifications,
     async useBinary(bin, env = {}) {
-      await provider!.auth.apiKey.resolve({
-        ctx: {
-          env: async (name: string) => (name === "VIBE_ACP_BIN" ? bin : env[name]),
-          fileExists: async () => false,
-        },
-        signal: new AbortController().signal,
-      });
+      provider!.setEnv({ ...env, VIBE_ACP_BIN: bin });
     },
     async stream(messages) {
       const stream = provider!.streamSimple!(model, { messages } as TranscriptContext);
