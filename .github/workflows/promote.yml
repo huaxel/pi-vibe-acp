@@ -45,5 +45,13 @@ jobs:
             echo "::error::$PKG@$VERSION is not published"; exit 1; }
           echo "before: $(npm view "$PKG" dist-tags --json | tr -d '\n ')"
           npm dist-tag add "$PKG@$VERSION" latest
-          test "$(npm view "$PKG" dist-tags.latest --prefer-online)" = "$VERSION"
-          echo "after: $(npm view "$PKG" dist-tags --json --prefer-online | tr -d '\n ')"
+          # Registry reads can lag a successful write. Never repeat the mutation here.
+          for attempt in {1..20}; do
+            if observed=$(npm view "$PKG" dist-tags.latest --prefer-online --fetch-retries=0 --fetch-timeout=5000) && [[ "$observed" == "$VERSION" ]]; then
+              echo "Verified $PKG latest=$VERSION"
+              exit 0
+            fi
+            if (( attempt < 20 )); then sleep 5; fi
+          done
+          echo "::error::npm accepted the tag write, but latest=$VERSION was not confirmed. Inspect registry before retrying."
+          exit 1
