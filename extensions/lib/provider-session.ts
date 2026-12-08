@@ -8,6 +8,7 @@ import {
   TerminalRegistry,
   type ParkedCall,
 } from "./client-bridge.js";
+import { readEnvVar } from "./env.js";
 import {
   CLIENT_METHODS,
   readUsageMeta,
@@ -1374,22 +1375,11 @@ function effectiveEnv(options: Pick<VibeProviderTurnOptions, "env">): NodeJS.Pro
 function effectiveClientName(
   options: Pick<VibeProviderTurnOptions, "clientName" | "env">,
 ): string {
-  return options.clientName ?? readLaunchEnv(effectiveEnv(options), "PI_VIBE_ACP_CLIENT_NAME") ?? "pi";
+  return options.clientName ?? readEnvVar(effectiveEnv(options), "PI_VIBE_ACP_CLIENT_NAME") ?? "pi";
 }
 
 function effectiveClientVersion(options: Pick<VibeProviderTurnOptions, "clientVersion">): string {
   return options.clientVersion ?? "unknown";
-}
-
-function readLaunchEnv(env: NodeJS.ProcessEnv, name: string): string | undefined {
-  if (process.platform !== "win32") return env[name];
-  // Match spawn: Windows keys are case insensitive, but plain JS objects are
-  // not. When both casing variants are present, spawn keeps the first sorted key.
-  let first: string | undefined;
-  for (const key in env) {
-    if (key.toUpperCase() === name && (first === undefined || key < first)) first = key;
-  }
-  return first === undefined ? undefined : env[first];
 }
 
 /**
@@ -1409,7 +1399,7 @@ export function describeLaunch(
   const profile = [
     resolveCommand(options.command),
     options.args ?? [],
-    LAUNCH_ENV_NAMES.map((name) => readLaunchEnv(env, name) ?? null),
+    LAUNCH_ENV_NAMES.map((name) => readEnvVar(env, name) ?? null),
     effectiveClientName(options),
     effectiveClientVersion(options),
   ];

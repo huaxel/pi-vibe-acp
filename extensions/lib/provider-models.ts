@@ -1,8 +1,9 @@
-import { accessSync, constants } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { accessSync, constants, statSync } from "node:fs";
+import { isAbsolute, join, win32 } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Model, ModelThinkingLevel, ThinkingLevelMap } from "@earendil-works/pi-ai";
 import { AcpClient, resolveCommand } from "./acp-client.js";
+import { readEnvVar } from "./env.js";
 import { supportsSessionClose, type AcpConfigOption } from "./protocol.js";
 import { explainTurnError } from "./vibe.js";
 
@@ -131,7 +132,8 @@ export async function discoverVibeModels(
     });
     const init = await client.initialize(
       {
-        name: options.clientName ?? options.env?.PI_VIBE_ACP_CLIENT_NAME ?? "pi",
+        name: options.clientName ??
+          (options.env && readEnvVar(options.env, "PI_VIBE_ACP_CLIENT_NAME")) ?? "pi",
         title: "Pi",
         version: options.clientVersion ?? "unknown",
       },
@@ -234,27 +236,44 @@ function readThinkingLevels(configOptions: readonly AcpConfigOption[]): string[]
  *
  * Used by Pi's provider auth check so the `vibe` provider appears automatically when
  * `vibe-acp` is installed and stays hidden when it is not.
+ *
+ * Node launches ACP directly, without a shell. On Windows libuv tries .com
+ * and .exe regardless of PATHEXT. The platform override lets tests exercise
+ * those lookup rules against files on the host filesystem.
  */
 export function isVibeAcpAvailable(
   command?: string,
   env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
 ): boolean {
-  const bin = resolveCommand(command ?? env.VIBE_ACP_BIN);
-  if (isAbsolute(bin) || bin.includes("/") || bin.includes("\\")) {
-    return isExecutable(bin);
-  }
+  const bin = resolveCommand(command ?? readEnvVar(env, "VIBE_ACP_BIN", platform));
+  const isWindows = platform === "win32";
+  const explicit = isAbsolute(bin) || bin.includes("/") || bin.includes("\\") ||
+    (isWindows && Boolean(win32.parse(bin).root));
+  const extension = isWindows ? win32.extname(bin).toLowerCase() : "";
+  if (extension === ".cmd" || extension === ".bat") return false;
 
-  const pathEnv = env.PATH ?? "";
-  for (const dir of pathEnv.split(delimiter)) {
+  const candidates = !isWindows
+    ? [bin]
+    : [...(explicit || extension ? [bin] : []), `${bin}.com`, `${bin}.exe`];
+  if (explicit) return candidates.some((file) => isExecutable(file, isWindows));
+
+  const pathEnv = readEnvVar(env, "PATH", platform) ?? "";
+  for (const entry of pathEnv.split(isWindows ? ";" : ":")) {
+    const dir = isWindows && entry.startsWith('"') && entry.endsWith('"')
+      ? entry.slice(1, -1)
+      : entry;
     if (!dir) continue;
-    if (isExecutable(join(dir, bin))) return true;
+    // Use the host join for the actual filesystem probe.
+    if (candidates.some((file) => isExecutable(join(dir, file), isWindows))) return true;
   }
   return false;
 }
 
-function isExecutable(filePath: string): boolean {
+function isExecutable(filePath: string, isWindows: boolean): boolean {
   try {
-    accessSync(filePath, constants.X_OK);
+    if (!statSync(filePath).isFile()) return false;
+    if (!isWindows) accessSync(filePath, constants.X_OK);
     return true;
   } catch {
     return false;

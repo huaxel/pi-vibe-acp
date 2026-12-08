@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -116,6 +116,43 @@ test("isVibeAcpAvailable detects an executable binary and rejects missing ones",
   assert.equal(isVibeAcpAvailable(process.execPath), true);
   assert.equal(isVibeAcpAvailable("/definitely/missing/vibe-acp-binary"), false);
 });
+
+test("isVibeAcpAvailable uses Windows Path and native executable suffixes", withTempDir((dir) => {
+  const exe = join(dir, "vibe-acp.exe");
+  writeFileSync(exe, "");
+  writeFileSync(join(dir, "vibe.acp.exe"), "");
+  writeFileSync(join(dir, "batch-only.cmd"), "");
+  mkdirSync(join(dir, "not-a-file.exe"));
+
+  const env = { Path: `${join(dir, "missing")};"${dir}"`, PATHEXT: ".CMD" };
+  assert.equal(isVibeAcpAvailable(undefined, env, "win32"), true);
+  assert.equal(isVibeAcpAvailable("vibe.acp", { path: dir }, "win32"), true);
+  assert.equal(isVibeAcpAvailable(undefined, { vibe_acp_bin: join(dir, "vibe-acp") }, "win32"), true);
+  assert.equal(isVibeAcpAvailable(exe, {}, "win32"), true);
+  assert.equal(isVibeAcpAvailable("batch-only", env, "win32"), false);
+  assert.equal(isVibeAcpAvailable("batch-only.cmd", env, "win32"), false);
+  assert.equal(isVibeAcpAvailable("not-a-file", env, "win32"), false);
+  assert.equal(isVibeAcpAvailable(undefined, { Path: "" }, "win32"), false);
+  assert.equal(isVibeAcpAvailable(undefined, { PATH: dir }, "linux"), false);
+  assert.equal(isVibeAcpAvailable(join(dir, "not-a-file.exe"), {}, "linux"), false);
+}));
+
+test("Windows discovers models from vibe-acp.exe on mixed-case Path", {
+  skip: process.platform !== "win32",
+}, withTempDir(async (dir) => {
+  const binDir = join(dir, "bin");
+  mkdirSync(binDir);
+  copyFileSync(process.execPath, join(binDir, "vibe-acp.exe"));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !["PATH", "PATHEXT", "VIBE_ACP_BIN"].includes(key.toUpperCase()),
+  ));
+  env.Path = `${join(dir, "missing")};${binDir}`;
+  env.PATHEXT = ".CMD";
+
+  assert.equal(isVibeAcpAvailable(undefined, env), true);
+  const models = await discoverVibeModels({ cwd: dir, args: [FAKE_AGENT], env });
+  assert.deepEqual(models.map((model) => model.id), ["fake-one", "fake-two"]);
+}));
 
 test("discoverVibeModels queries models and per-model thinking levels over ACP", withTempDir(async (dir) => {
   const reportPath = join(dir, "report.json");

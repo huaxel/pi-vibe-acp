@@ -27,6 +27,7 @@ import {
 } from "./provider-models.js";
 import { VibeSessionPool, type VibeProviderTurnResult } from "./provider-session.js";
 import { debugLog } from "./debug.js";
+import { readEnvVar } from "./env.js";
 import { formatDuration, previewText } from "./render.js";
 import { buildVibeSystemPrompt } from "./system-prompt.js";
 import { VIBE_PERMISSIONS, type VibePermission } from "./vibe.js";
@@ -192,6 +193,9 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
   let lastProviderEnv: NodeJS.ProcessEnv | undefined;
   let discoveredIds: Set<string> | undefined;
 
+  // Read this overlay through `readEnvVar`, not `env.NAME`: spreading
+  // `process.env` drops the Windows proxy's case folding, so the real key may be
+  // spelled `Path` while `env.PATH` is undefined.
   const mergedEnv = (): NodeJS.ProcessEnv => ({ ...process.env, ...lastProviderEnv });
 
   /**
@@ -213,7 +217,7 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
     const env = mergedEnv();
     const settings = deps.getSettings();
     const configuredPermission =
-      settings.permission ?? parsePermissionEnv(env.PI_VIBE_ACP_PERMISSION);
+      settings.permission ?? parsePermissionEnv(readEnvVar(env, "PI_VIBE_ACP_PERMISSION"));
     return {
       env,
       hasUI: deps.ui?.hasUI() ?? false,
@@ -221,7 +225,7 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
       // (`mode`) decides what needs approval, and `/vibe permission ask`
       // restores a per-pattern review when you want one.
       permission: configuredPermission ?? "approve",
-      mode: settings.mode ?? (env.PI_VIBE_ACP_MODE?.trim() || undefined),
+      mode: settings.mode ?? (readEnvVar(env, "PI_VIBE_ACP_MODE")?.trim() || undefined),
       thinking: resolveThinkingLevel(model, options),
     };
   };
@@ -247,10 +251,10 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
       thinking: runtime.thinking,
       mode: runtime.mode,
       permission: runtime.permission,
-      command: runtime.env.VIBE_ACP_BIN,
+      command: readEnvVar(runtime.env, "VIBE_ACP_BIN"),
       args: deps.args,
       env: runtime.env,
-      clientName: runtime.env.PI_VIBE_ACP_CLIENT_NAME ?? "pi",
+      clientName: readEnvVar(runtime.env, "PI_VIBE_ACP_CLIENT_NAME") ?? "pi",
     });
   };
 
@@ -346,7 +350,7 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
         // allowed to hand us, and vibe-acp 3.1.5 never delegates (see README).
         // Opting in is how a future agent, or a different one, gets Pi's tools.
         const capabilities =
-          env.PI_VIBE_ACP_CLIENT_TOOLS?.trim() === "1"
+          readEnvVar(env, "PI_VIBE_ACP_CLIENT_TOOLS")?.trim() === "1"
             ? deriveCapabilities(context.messages)
             : undefined;
         const delegated = [
@@ -369,10 +373,10 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
           mode,
           permission: permission === "ask" && !hasUI ? "deny" : permission,
           capabilities,
-          command: env.VIBE_ACP_BIN,
+          command: readEnvVar(env, "VIBE_ACP_BIN"),
           args: deps.args,
           env,
-          clientName: env.PI_VIBE_ACP_CLIENT_NAME ?? "pi",
+          clientName: readEnvVar(env, "PI_VIBE_ACP_CLIENT_NAME") ?? "pi",
           signal,
           abortGraceMs: deps.abortGraceMs,
           confirm:
@@ -495,7 +499,7 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
           const startedAt = Date.now();
           lastProviderEnv = await readProviderEnv(ctx);
           const env = mergedEnv();
-          const available = checkAvailable(env.VIBE_ACP_BIN, env);
+          const available = checkAvailable(readEnvVar(env, "VIBE_ACP_BIN"), env);
           debugLog("auth.check", { ms: Date.now() - startedAt, available });
           if (!available) return undefined;
           return {
@@ -524,10 +528,10 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
       const env = mergedEnv();
       const models: VibeModel[] = await discover({
         cwd: deps.getCwd(),
-        command: env.VIBE_ACP_BIN,
+        command: readEnvVar(env, "VIBE_ACP_BIN"),
         args: deps.args,
         env,
-        clientName: env.PI_VIBE_ACP_CLIENT_NAME ?? "pi",
+        clientName: readEnvVar(env, "PI_VIBE_ACP_CLIENT_NAME") ?? "pi",
         signal,
       });
       if (models.length > 0) {

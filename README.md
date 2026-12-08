@@ -51,7 +51,9 @@ pi -e ./pi-extensions/pi-vibe-acp              # or try it for one invocation
 ### As a Pi model provider (`/model`)
 
 When `vibe-acp` is on `PATH` (or `VIBE_ACP_BIN` is set), the `vibe` provider is
-automatically available in `/model`.
+automatically available in `/model`. On Windows, `vibe-acp.exe` on `Path` works
+without setting `VIBE_ACP_BIN`. ACP launches directly, not through a shell, so
+`.cmd` and `.bat` wrappers are not supported.
 
 - **Live model discovery**: models, supported thinking levels, and reported
   context limits are queried directly from `vibe-acp`, without sending a model
