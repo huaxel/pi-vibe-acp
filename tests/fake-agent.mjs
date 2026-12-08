@@ -572,7 +572,7 @@ function handlePrompt(message) {
     status: "pending",
   });
 
-  if (behavior === "slow") {
+  if (behavior === "slow" || (behavior === "slow-first" && turnCount === 1)) {
     pendingPromptId = message.id;
     pendingPromptSession = sessionId;
     slowTimer = setTimeout(() => finishTurn(message.id, sessionId), 30_000);

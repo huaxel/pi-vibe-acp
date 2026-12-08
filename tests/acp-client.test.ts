@@ -342,3 +342,75 @@ test("pausing the inactivity deadline leaves the hard ceiling armed", async (t) 
     await client.dispose();
   }
 });
+
+test("ACP cancellation acknowledges the prompt without restarting its session", async (t) => {
+  const agent = fakeAgent("slow-first");
+  t.after(agent.cleanup);
+  const controller = new AbortController();
+  const client = connect(agent, {
+    onSessionUpdate: (_sessionId, update) => {
+      if (update.sessionUpdate === "agent_message_chunk" && !controller.signal.aborted) controller.abort();
+    },
+    onPermissionRequest: () => ({ outcome: "cancelled" }),
+  });
+  try {
+    await client.initialize({ name: "pi", version: "test" });
+    const session = await client.newSession(agent.dir);
+    const cancelled = await client.prompt(session.sessionId, "cancel me", { signal: controller.signal });
+    assert.equal(cancelled.stopReason, "cancelled");
+    const next = await client.prompt(session.sessionId, "same session");
+    assert.equal(next.stopReason, "end_turn");
+  } finally {
+    await client.dispose();
+  }
+  const report = agent.report();
+  assert.equal(report.cancelReceived, true);
+  assert.equal(report.methods.filter((method) => method === "session/new").length, 1);
+  assert.equal(report.methods.filter((method) => method === "session/prompt").length, 2);
+});
+
+test("a launch failure reports the missing executable instead of an unhandled pipe error", async (t) => {
+  const agent = fakeAgent("normal");
+  t.after(agent.cleanup);
+  const missing = `${agent.dir}/does-not-exist`;
+  const client = connect(agent, { command: missing });
+  try {
+    await assert.rejects(client.initialize({ name: "pi", version: "test" }), /could not start .*does-not-exist/);
+  } finally {
+    await client.dispose();
+  }
+});
+
+test("an explicit hard cap applies even with the inactivity timer disabled", async (t) => {
+  const agent = fakeAgent("hang");
+  t.after(agent.cleanup);
+  const client = connect(agent);
+  try {
+    const { sessionId } = await client.newSession(agent.dir);
+    // The watchdog bounds a regression without mistaking an abort for a timeout.
+    await assert.rejects(client.prompt(sessionId, "silent agent", {
+      timeoutMs: 0, maxTimeoutMs: 50, signal: AbortSignal.timeout(1_000),
+    }), (error: unknown) => error instanceof AcpTimeoutError && error.kind === "hard-cap");
+  } finally {
+    await client.dispose();
+  }
+});
+
+test("concurrent disposal settles every outstanding request without waiting for a deadline", async (t) => {
+  const agent = fakeAgent("hang");
+  t.after(agent.cleanup);
+  const client = connect(agent);
+  try {
+    const { sessionId } = await client.newSession(agent.dir);
+    const results = Promise.allSettled(Array.from({ length: 8 }, () =>
+      client.prompt(sessionId, "waiting", { timeoutMs: 0, signal: AbortSignal.timeout(5_000) })));
+    await Promise.all([client.dispose(), client.dispose()]);
+    for (const result of await results) {
+      assert.equal(result.status, "rejected");
+      assert.match(String(result.reason), /connection disposed|agent exited|connection is closed|write to agent failed/);
+    }
+    await assert.rejects(client.request("initialize", {}), /connection is closed/);
+  } finally {
+    await client.dispose();
+  }
+});

@@ -3,6 +3,7 @@ name: Publish to npm
 on:
   push:
     tags: ['v*.*.*']
+  # Manual runs publish canaries; only version-tag pushes update latest.
   workflow_dispatch:
 
 permissions:
@@ -94,8 +95,10 @@ jobs:
           NPM_TOKEN=$(echo "$RESPONSE" | jq -r '.token')
           echo "::add-mask::$NPM_TOKEN"
           echo "token=$NPM_TOKEN" >> "$GITHUB_OUTPUT"
-      - run: npm publish --access public --provenance
+      - name: Publish with npm trusted publishing
+        run: npm publish --access public --provenance --tag "$DIST_TAG"
         env:
+          DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && 'next' || 'latest' }}
           NODE_AUTH_TOKEN: ${{ steps.npm-token.outputs.token }}
       # npm reports success before the tarball is downloadable: metadata and
       # dist-tags commit first, and `latest` then points at a 404 for a few
@@ -136,5 +139,5 @@ jobs:
             fi
             sleep 15
           done
-          echo "::error::${PKG}@${VER} never became downloadable; the 'latest' tag points at a missing artifact"
+          echo "::error::${PKG}@${VER} never became downloadable; check the registry before retrying"
           exit 1
