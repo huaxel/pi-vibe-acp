@@ -42,6 +42,51 @@ test("survives unusable stdout lines and still answers", async () => {
   agent.cleanup();
 });
 
+for (const fill of ["a", "雪"]) {
+  test(`rejects a complete oversized ACP frame measured in bytes (${fill})`, async () => {
+    const agent = fakeAgent("hang-init");
+    const client = connect(agent);
+    try {
+      const worker = client["child"];
+      const pending = client.request("initialize", {});
+      const rejected = assert.rejects(pending, /oversized frame/);
+      const limit = 16 * 1024 * 1024;
+      const frame = Buffer.from(`{"jsonrpc":"2.0","id":1,"result":{"text":"${fill.repeat(Math.ceil(limit / Buffer.byteLength(fill)))}"}}\n`);
+      const split = fill === "a" ? limit - 1 : 0;
+      if (split) worker.stdout.emit("data", frame.subarray(0, split));
+      worker.stdout.emit("data", frame.subarray(split));
+      await rejected;
+      let closed = false;
+      void worker.closed.then(() => { closed = true; });
+      await waitFor(() => closed, "the worker to close after an oversized frame");
+    } finally {
+      await client.dispose();
+      agent.cleanup();
+    }
+  });
+}
+
+test("accepts an exact-limit ACP frame with UTF-8 split across chunks", async () => {
+  const agent = fakeAgent("hang-init");
+  const client = connect(agent);
+  try {
+    const { stdout } = client["child"];
+    const pending = client.request<{ text: string }>("initialize", {});
+    const prefix = '{"jsonrpc":"2.0","id":1,"result":{"text":"';
+    const suffix = '"}}';
+    const limit = 16 * 1024 * 1024;
+    const text = "雪" + "a".repeat(limit - Buffer.byteLength(prefix + "雪" + suffix));
+    const frame = Buffer.from(prefix + text + suffix + "\n");
+    const split = Buffer.byteLength(prefix) + 1;
+    stdout.emit("data", frame.subarray(0, split));
+    stdout.emit("data", frame.subarray(split));
+    assert.equal((await pending).text, text);
+  } finally {
+    await client.dispose();
+    agent.cleanup();
+  }
+});
+
 test("times out with the method name instead of hanging", async () => {
   const agent = fakeAgent("hang");
   const client = connect(agent);

@@ -177,7 +177,8 @@ export class AcpClient {
    */
   private readonly deferred = new Map<JsonRpcId, { method: string }>();
   private closing?: Promise<void>;
-  private buffer = "";
+  private frameBuffer?: Buffer;
+  private frameBytes = 0;
   private nextId = 1;
   private settled = false;
   private disposed = false;
@@ -200,8 +201,7 @@ export class AcpClient {
       onStderr: this.options.onStderr,
     });
 
-    this.child.stdout.setEncoding("utf8");
-    this.child.stdout.on("data", (chunk: string) => this.onData(chunk));
+    this.child.stdout.on("data", (chunk: Buffer) => this.onData(chunk));
     void this.child.closed.then(({ code, signal, error }) => {
       if (error) {
         this.settleAll(new AcpError(`could not start "${this.options.command}": ${error.message}`));
@@ -499,24 +499,42 @@ export class AcpClient {
     }
   }
 
-  private onData(chunk: string): void {
-    this.buffer += chunk;
+  private onData(chunk: Buffer): void {
+    let offset = 0;
+    while (offset < chunk.length && !this.settled && !this.disposed) {
+      const newline = chunk.indexOf(0x0a, offset);
+      const end = newline === -1 ? chunk.length : newline;
+      const size = this.frameBytes + end - offset;
+      if (size > MAX_FRAME_BYTES) {
+        this.settleAll(new AcpError("agent sent an oversized frame; dropping the connection"));
+        void this.stopConnection(false);
+        return;
+      }
 
-    let newline = this.buffer.indexOf("\n");
-    while (newline !== -1) {
-      const line = this.buffer.slice(0, newline);
-      this.buffer = this.buffer.slice(newline + 1);
-      if (line.trim()) this.onLine(line);
-      newline = this.buffer.indexOf("\n");
-    }
-
-    if (this.buffer.length > MAX_FRAME_BYTES) {
-      this.buffer = "";
-      this.settleAll(new AcpError("agent sent an oversized frame; dropping the connection"));
+      if (newline !== -1 && this.frameBytes === 0) {
+        this.onLine(chunk.toString("utf8", offset, end));
+      } else {
+        // Accumulate bytes, not decoded characters. Growing geometrically
+        // also bounds the allocation overhead when frames arrive in tiny chunks.
+        if (!this.frameBuffer || size > this.frameBuffer.length) {
+          const grown = Buffer.allocUnsafe(Math.min(MAX_FRAME_BYTES, Math.max(4096, size, this.frameBytes * 2)));
+          this.frameBuffer?.copy(grown, 0, 0, this.frameBytes);
+          this.frameBuffer = grown;
+        }
+        chunk.copy(this.frameBuffer, this.frameBytes, offset, end);
+        this.frameBytes = size;
+        if (newline === -1) return;
+        const line = this.frameBuffer.toString("utf8", 0, size);
+        this.frameBuffer = undefined;
+        this.frameBytes = 0;
+        this.onLine(line);
+      }
+      offset = newline + 1;
     }
   }
 
   private onLine(line: string): void {
+    if (!line.trim()) return;
     let message: Record<string, unknown>;
     try {
       message = JSON.parse(line) as Record<string, unknown>;
@@ -696,6 +714,8 @@ export class AcpClient {
 
   private settleAll(error: Error): void {
     this.settled = true;
+    this.frameBuffer = undefined;
+    this.frameBytes = 0;
     const entries = [...this.pending.entries()];
     for (const [id, pending] of entries) {
       this.clearPending(id, pending);
