@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-08
+
 - Fix Windows provider discovery when `vibe-acp.exe` is on `Path`. The
   availability check now reads Windows environment keys case-insensitively and
   looks for the native executable suffixes `.com` and `.exe` (issue #11).
