@@ -14,6 +14,7 @@ export type FakeBehavior =
   | "exit-mid-after-tool"
   | "prompt-error"
   | "slow"
+  | "slow-first"
   | "ask-fs"
   | "ask-always"
   | "ask-always-only"

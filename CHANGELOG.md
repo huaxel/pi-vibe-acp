@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-08
+
+- Use the shared Pi agent runtime for subprocess writes, stderr diagnostics,
+  and shutdown. ACP sessions and permission handling stay in Vibe; cancelling
+  a prompt can still leave the same session available for the next turn.
+
 ## [0.5.1] - 2026-12-08
 
 - Fix Windows provider discovery when `vibe-acp.exe` is on `Path`. The

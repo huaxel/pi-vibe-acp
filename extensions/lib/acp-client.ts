@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { startAgentProcess, type AgentProcess } from "@juanbenjumea/pi-agent-runtime";
 import { debugLog } from "./debug.js";
 import {
   AGENT_METHODS,
@@ -168,7 +168,7 @@ export class AcpClient {
   > &
     Omit<AcpClientOptions, "command" | "args" | "cwd" | "requestTimeoutMs" | "abortGraceMs">;
 
-  private readonly child: ChildProcessWithoutNullStreams;
+  private readonly child: AgentProcess;
   private readonly pending = new Map<JsonRpcId, PendingRequest>();
   /**
    * Client-tool requests handed to `onClientTool` as deferred. Tracked so a
@@ -176,9 +176,8 @@ export class AcpClient {
    * agent waiting on an answer that will never come.
    */
   private readonly deferred = new Map<JsonRpcId, { method: string }>();
-  private readonly exitPromise: Promise<void>;
+  private closing?: Promise<void>;
   private buffer = "";
-  private stderrTail = "";
   private nextId = 1;
   private settled = false;
   private disposed = false;
@@ -194,44 +193,30 @@ export class AcpClient {
       abortGraceMs: options.abortGraceMs ?? DEFAULT_ABORT_GRACE_MS,
     };
 
-    this.child = spawn(this.options.command, this.options.args, {
+    this.child = startAgentProcess(this.options.command, this.options.args, {
       cwd: this.options.cwd,
       env: this.options.env ?? process.env,
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
+      stderrTailBytes: STDERR_TAIL_BYTES,
+      onStderr: this.options.onStderr,
     });
 
     this.child.stdout.setEncoding("utf8");
     this.child.stdout.on("data", (chunk: string) => this.onData(chunk));
-
-    this.child.stderr.setEncoding("utf8");
-    this.child.stderr.on("data", (chunk: string) => {
-      this.stderrTail = keepTail(this.stderrTail + chunk, STDERR_TAIL_BYTES);
-      this.options.onStderr?.(chunk);
-    });
-
-    this.exitPromise = new Promise<void>((resolve) => {
-      this.child.once("error", (error: Error) => {
-        this.settleAll(
-          new AcpError(`could not start "${this.options.command}": ${error.message}`),
-        );
-        resolve();
-      });
-      this.child.once("exit", (code, signal) => {
-        this.settleAll(
-          new AcpError(
-            `agent exited before answering (code ${code ?? "null"}, signal ${signal ?? "none"})` +
-              this.describeStderr(),
-          ),
-        );
-        resolve();
-      });
+    void this.child.closed.then(({ code, signal, error }) => {
+      if (error) {
+        this.settleAll(new AcpError(`could not start "${this.options.command}": ${error.message}`));
+      } else {
+        this.settleAll(new AcpError(
+          `agent exited before answering (code ${code ?? "null"}, signal ${signal ?? "none"})` +
+            this.describeStderr(),
+        ));
+      }
     });
   }
 
   /** Errors from the last stderr burst, appended to transport failures. */
   private describeStderr(): string {
-    const tail = this.stderrTail.trim();
+    const tail = this.child.stderrTail().trim();
     return tail ? `: ${keepTail(tail, 600)}` : "";
   }
 
@@ -388,7 +373,7 @@ export class AcpClient {
 
   /** Current stderr tail, for diagnostics after a failure. */
   getStderr(): string {
-    return this.stderrTail;
+    return this.child.stderrTail();
   }
 
   async request<T>(method: string, params: unknown, options: RequestOptions = {}): Promise<T> {
@@ -416,6 +401,12 @@ export class AcpClient {
         isSettled = true;
         this.clearPending(id, pending);
         fn();
+      };
+
+      const onWriteFailure = (error: Error) => {
+        // A very fast response may settle before the write callback. Do not
+        // replace it, or interfere with a later request, with a stale error.
+        if (this.pending.get(id) === pending) settle(() => reject(error));
       };
 
       const armTimer = () => {
@@ -460,16 +451,11 @@ export class AcpClient {
           pending.timer = undefined;
           pending.maxTimer = undefined;
           pending.resetTimer = undefined;
-          try {
-            this.send({
-              jsonrpc: "2.0",
-              method: options.cancelMethod,
-              params: options.cancelParams,
-            });
-          } catch (error) {
-            settle(() => reject(error as Error));
-            return;
-          }
+          void this.send({
+            jsonrpc: "2.0",
+            method: options.cancelMethod,
+            params: options.cancelParams,
+          }).catch(onWriteFailure);
           pending.abortGraceTimer = setTimeout(() => {
             settle(() => reject(new AcpAbortError(method)));
           }, this.options.abortGraceMs);
@@ -480,58 +466,35 @@ export class AcpClient {
       }
 
       this.pending.set(id, pending);
-      try {
-        this.send({ jsonrpc: "2.0", id, method, params });
-      } catch (error) {
-        settle(() => reject(error as Error));
-      }
+      void this.send({ jsonrpc: "2.0", id, method, params }).catch(onWriteFailure);
     });
   }
 
-  async dispose(): Promise<void> {
-    if (this.disposed) {
-      await this.exitPromise;
-      return;
-    }
+  dispose(): Promise<void> {
+    return this.stopConnection(true);
+  }
+
+  private stopConnection(graceful: boolean): Promise<void> {
     this.disposed = true;
-
-    try {
-      this.child.stdin.end();
-    } catch {
-      // The pipe may already be gone; the exit path below still applies.
+    if (this.closing) {
+      if (!graceful) void this.child.stop({ graceful: false, killWaitMs: TERMINATE_GRACE_MS }).catch(() => {});
+      return this.closing;
     }
-
-    if (!(await this.waitForExit(TERMINATE_GRACE_MS))) {
-      this.child.kill("SIGTERM");
-      if (!(await this.waitForExit(TERMINATE_GRACE_MS))) {
-        this.child.kill("SIGKILL");
-        await this.waitForExit(TERMINATE_GRACE_MS);
-      }
-    }
-
-    this.settleAll(new AcpError("connection disposed"));
+    return this.closing = this.child.stop({ graceful, graceMs: TERMINATE_GRACE_MS, killWaitMs: TERMINATE_GRACE_MS })
+      .then(() => undefined, () => { debugLog("acp.stop.failed", {}); })
+      .finally(() => this.settleAll(new AcpError("connection disposed")));
   }
 
-  private async waitForExit(timeoutMs: number): Promise<boolean> {
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), timeoutMs);
-      timer.unref?.();
-    });
-    try {
-      return await Promise.race([this.exitPromise.then(() => true), timeout]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  }
-
-  private send(message: Record<string, unknown>): void {
+  private async send(message: Record<string, unknown>): Promise<void> {
     if (this.settled || this.disposed) {
       throw new AcpError(`cannot send ${String(message.method ?? "response")}: connection is closed`);
     }
     try {
-      this.child.stdin.write(`${JSON.stringify(message)}\n`);
+      await this.child.write(message);
     } catch (error) {
+      // `closed` supplies better diagnostics for spontaneous exits. Tear
+      // down centrally if the pipe is already gone, rather than retrying it.
+      if (!this.child.writable && !this.settled) await this.stopConnection(false);
       throw new AcpError(`write to agent failed: ${(error as Error).message}`);
     }
   }
@@ -692,20 +655,21 @@ export class AcpClient {
     return this.deferred.delete(id);
   }
 
+  private sendResponse(message: Record<string, unknown>): void {
+    void this.send(message).catch((error: Error) => {
+      if (this.settled || this.disposed) return;
+      // With an unanswered client callback, the running prompt cannot recover.
+      this.settleAll(error);
+      void this.stopConnection(false);
+    });
+  }
+
   private respond(id: JsonRpcId, result: unknown): void {
-    try {
-      this.send({ jsonrpc: "2.0", id, result });
-    } catch {
-      // The connection is already gone; the pending request handles the error.
-    }
+    this.sendResponse({ jsonrpc: "2.0", id, result });
   }
 
   private respondError(id: JsonRpcId, code: number, message: string): void {
-    try {
-      this.send({ jsonrpc: "2.0", id, error: { code, message } });
-    } catch {
-      // Same as respond().
-    }
+    this.sendResponse({ jsonrpc: "2.0", id, error: { code, message } });
   }
 
   private touchActivity(sessionId?: string): void {
