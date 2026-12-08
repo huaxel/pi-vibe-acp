@@ -425,15 +425,15 @@ export class AcpClient {
         if (options.resetOnActivity) {
           pending.resetTimer = armTimer;
           pending.armActivityTimer = armTimer;
-          if (maxTimeoutMs > 0) {
-            pending.maxTimer = setTimeout(() => {
-              debugLog("acp.timeout.max", { method, timeoutMs: maxTimeoutMs });
-              settle(() => reject(new AcpTimeoutError(method, maxTimeoutMs, "hard-cap")));
-            }, maxTimeoutMs);
-            pending.maxTimer.unref?.();
-          }
         }
         armTimer();
+      }
+      if (options.resetOnActivity && maxTimeoutMs > 0) {
+        pending.maxTimer = setTimeout(() => {
+          debugLog("acp.timeout.max", { method, timeoutMs: maxTimeoutMs });
+          settle(() => reject(new AcpTimeoutError(method, maxTimeoutMs, "hard-cap")));
+        }, maxTimeoutMs);
+        pending.maxTimer.unref?.();
       }
 
       if (options.signal) {

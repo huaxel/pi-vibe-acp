@@ -380,3 +380,37 @@ test("a launch failure reports the missing executable instead of an unhandled pi
     await client.dispose();
   }
 });
+
+test("an explicit hard cap applies even with the inactivity timer disabled", async (t) => {
+  const agent = fakeAgent("hang");
+  t.after(agent.cleanup);
+  const client = connect(agent);
+  try {
+    const { sessionId } = await client.newSession(agent.dir);
+    // The watchdog bounds a regression without mistaking an abort for a timeout.
+    await assert.rejects(client.prompt(sessionId, "silent agent", {
+      timeoutMs: 0, maxTimeoutMs: 50, signal: AbortSignal.timeout(1_000),
+    }), (error: unknown) => error instanceof AcpTimeoutError && error.kind === "hard-cap");
+  } finally {
+    await client.dispose();
+  }
+});
+
+test("concurrent disposal settles every outstanding request without waiting for a deadline", async (t) => {
+  const agent = fakeAgent("hang");
+  t.after(agent.cleanup);
+  const client = connect(agent);
+  try {
+    const { sessionId } = await client.newSession(agent.dir);
+    const results = Promise.allSettled(Array.from({ length: 8 }, () =>
+      client.prompt(sessionId, "waiting", { timeoutMs: 0, signal: AbortSignal.timeout(5_000) })));
+    await Promise.all([client.dispose(), client.dispose()]);
+    for (const result of await results) {
+      assert.equal(result.status, "rejected");
+      assert.match(String(result.reason), /connection disposed|agent exited|connection is closed|write to agent failed/);
+    }
+    await assert.rejects(client.request("initialize", {}), /connection is closed/);
+  } finally {
+    await client.dispose();
+  }
+});

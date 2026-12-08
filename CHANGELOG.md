@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-08
+
+- Honor an explicit ACP prompt hard deadline even when inactivity timeouts are
+  disabled.
+
 ## [0.5.2] - 2026-12-08
 
 - Use the shared Pi agent runtime for subprocess writes, stderr diagnostics,
