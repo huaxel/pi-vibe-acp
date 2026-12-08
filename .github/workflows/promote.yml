@@ -1,0 +1,49 @@
+name: Promote npm dist-tag
+
+# Moves `latest` to a version that is already published. It never publishes.
+# Trusted publishing must have "Allow npm dist-tag" enabled for this workflow's
+# configuration on npmjs.com (off by default); npm CLI >= 11.21.0 is required.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version to promote (for example 0.5.3)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Install an npm CLI that supports OIDC dist-tags
+        run: npm install --global npm@11.21.0 && npm --version
+      - name: Promote the requested version to latest
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be X.Y.Z"; exit 1; }
+          PKG=$(node -p "require('./package.json').name")
+          # Only promote a version whose tarball the registry already serves.
+          npm view "$PKG@$VERSION" dist.tarball | grep -q "^https://registry.npmjs.org/" || {
+            echo "::error::$PKG@$VERSION is not published"; exit 1; }
+          echo "before: $(npm view "$PKG" dist-tags --json | tr -d '\n ')"
+          npm dist-tag add "$PKG@$VERSION" latest
+          test "$(npm view "$PKG" dist-tags.latest --prefer-online)" = "$VERSION"
+          echo "after: $(npm view "$PKG" dist-tags --json --prefer-online | tr -d '\n ')"
