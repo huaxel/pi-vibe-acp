@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.5.4]
+
+- Enforce the 16 MiB ACP stdout frame limit before UTF-8 decoding. Stop the
+  worker on overflow so an oversized record cannot reach JSON parsing.
+
 ## [0.5.3] - 2026-12-08
 
 - Honor an explicit ACP prompt hard deadline even when inactivity timeouts are
