@@ -232,21 +232,48 @@ export function readTerminalOutcome(result: ToolResultMessage): {
   signal: string | null;
 } {
   const raw = toolResultText(result);
-  // Pi's bash tool caps output and replaces the tail with a marker naming the
-  // saved file. Passing that on as ordinary output would tell the agent it has
-  // the whole result when it does not.
-  const truncation = /\n\n\[Showing lines \d+-\d+ of \d+ \([^)]*\)\.[^\]]*\]\s*$/.exec(raw);
-  const text = truncation ? raw.slice(0, truncation.index) : raw;
-  // Pi separates the marker with a blank line only when there is output, so an
-  // empty failing command starts with it.
-  const marker = /(?:^|\n\n)Command exited with code (-?\d+)\s*$/.exec(text);
-  const output = marker ? text.slice(0, marker.index) : text;
-  const exitCode = marker
-    ? Number(marker[1])
+  // Pi appends the exit marker after any truncation notice on a failing
+  // command, so split it off before looking for the notice.
+  const exitMarker = /(?:^|\n\n)Command exited with code (-?\d+)\s*$/.exec(raw);
+  const withoutExit = exitMarker ? raw.slice(0, exitMarker.index) : raw;
+  // Pi's bash tool also records truncation in `details`; read that as well and
+  // keep the marker match for results that carry no structured details.
+  const truncation = TRUNCATION_MARKER.exec(withoutExit);
+  const output = truncation ? withoutExit.slice(0, truncation.index) : withoutExit;
+  const exitCode = exitMarker
+    ? Number(exitMarker[1])
     : result.isError
       ? 1
       : 0;
-  return { output, truncated: truncation !== null, exitCode, signal: null };
+  return {
+    output,
+    truncated: bashResultTruncated(result.details) || truncation !== null,
+    exitCode,
+    signal: null,
+  };
+}
+
+/**
+ * Pi's bash tool caps output and replaces the tail with a notice naming the
+ * saved file. The notice has three shapes (line limit, byte limit, partial last
+ * line), so prefer the structured `details` and accept all three in the text.
+ */
+const TRUNCATION_MARKER =
+  /\n\n\[Showing (?:lines \d+-\d+ of \d+(?: \([^)]*\))?|last [^\]]+? of line \d+ \(line is [^)]*\))\. [^\]]*\]$/;
+
+function bashResultTruncated(details: unknown): boolean {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return false;
+  const record = details as Record<string, unknown>;
+  const truncation = record.truncation;
+  if (
+    truncation &&
+    typeof truncation === "object" &&
+    !Array.isArray(truncation) &&
+    (truncation as Record<string, unknown>).truncated === true
+  ) {
+    return true;
+  }
+  return typeof record.fullOutputPath === "string" || typeof record.fullOutputError === "string";
 }
 
 export function toolResultText(result: ToolResultMessage): string {

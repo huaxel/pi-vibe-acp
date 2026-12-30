@@ -196,12 +196,47 @@ test("a malformed write fails instead of claiming success or wiping the file", (
 });
 
 test("truncated command output is reported as truncated, not as the whole story", () => {
-  // Exactly what Pi's bash tool appends when it caps output.
-  const marker = "[Showing lines 1-2000 of 9000 (50KB limit). Full output saved to: /tmp/pi-bash-abc.log]";
-  const capped = readTerminalOutcome(toolResult("id", ["head", "", marker].join("\n")));
-  assert.equal(capped.truncated, true);
-  assert.doesNotMatch(capped.output, /Showing lines/);
-  assert.match(capped.output, /head/);
+  // Pi's bash tool emits a notice for byte limits, line limits, and a partial
+  // last line, and appends the exit marker after the notice on a failing
+  // command. All of them must be recognised.
+  const cases = [
+    "[Showing lines 1-2000 of 9000 (50KB limit). Full output saved to: /tmp/pi-bash-abc.log]",
+    "[Showing lines 1-2000 of 9000. Full output: /tmp/pi-bash-abc.log]",
+    "[Showing last 50KB of line 10 (line is 100KB). Full output: /tmp/pi-bash-abc.log]",
+  ];
+  for (const marker of cases) {
+    const capped = readTerminalOutcome(toolResult("id", ["head", "", marker].join("\n")));
+    assert.equal(capped.truncated, true, marker);
+    assert.doesNotMatch(capped.output, /Showing/);
+    assert.equal(capped.output, "head");
+  }
+
+  const failed = readTerminalOutcome(
+    toolResult(
+      "id",
+      [
+        "head",
+        "",
+        "[Showing lines 1-2000 of 9000 (50KB limit). Full output: /tmp/pi-bash-abc.log]",
+        "",
+        "Command exited with code 2",
+      ].join("\n"),
+      true,
+    ),
+  );
+  assert.deepEqual(failed, {
+    output: "head",
+    truncated: true,
+    exitCode: 2,
+    signal: null,
+  });
+
+  // Pi's structured details are authoritative even when the text has no notice.
+  const detailed = {
+    ...toolResult("id", "head"),
+    details: { truncation: { truncated: true }, fullOutputPath: "/tmp/pi-bash-abc.log" },
+  } as ToolResultMessage;
+  assert.equal(readTerminalOutcome(detailed).truncated, true);
   assert.equal(readTerminalOutcome(toolResult("id", "short", false)).truncated, false);
 });
 

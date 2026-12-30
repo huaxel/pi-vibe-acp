@@ -1,10 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## [0.13.1] - 2026-12-30
 
 - Keep a side request (a model request without a Pi session id) from exposing
   Pi's bridged or client tools, so it cannot park a Vibe turn that is closed
   when the request ends.
+- Bring the one-shot `vibe` tool to the provider's safety rails: an open
+  permission dialog no longer times out the turn, and a failure after the prompt
+  is sent is reported as final instead of inviting a replay.
+- Read truncation from Pi's structured bash tool details and all of its output
+  notices, so bridged terminal results are never passed off as complete.
+- Enforce Vibe session ownership across extension instances in one process, and
+  round durations so minutes never render as `60s` or `1m60s`.
 
 ## [0.13.0] - 2026-12-29
 

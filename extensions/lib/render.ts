@@ -51,9 +51,10 @@ export function formatUsage(usage: AcpUsage | undefined): string | undefined {
 export function formatDuration(ms: number | undefined): string | undefined {
   if (ms === undefined || !Number.isFinite(ms) || ms < 0) return undefined;
   if (ms < 1_000) return `${Math.round(ms)}ms`;
-  if (ms < 60_000) return `${trimZero(ms / 1_000)}s`;
-  const minutes = Math.floor(ms / 60_000);
-  const seconds = Math.round((ms % 60_000) / 1_000);
+  const totalSeconds = Math.round(ms / 1_000);
+  if (totalSeconds < 60) return `${trimZero(ms / 1_000)}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
   return `${minutes}m${seconds.toString().padStart(2, "0")}s`;
 }
 

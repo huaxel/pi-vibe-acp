@@ -77,6 +77,10 @@ test("formatDuration renders sub-second, seconds, and minutes", () => {
   assert.equal(formatDuration(480), "480ms");
   assert.equal(formatDuration(8_200), "8.2s");
   assert.equal(formatDuration(125_000), "2m05s");
+  // Rounding must roll over into the next minute, never render "60s" or "1m60s".
+  assert.equal(formatDuration(59_950), "1m00s");
+  assert.equal(formatDuration(119_600), "2m00s");
+  assert.equal(formatDuration(59_400), "59.4s");
   assert.equal(formatDuration(undefined), undefined);
 });
 

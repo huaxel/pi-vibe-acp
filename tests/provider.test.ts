@@ -1759,6 +1759,69 @@ test("a second Pi session never adopts a Vibe session another key is using", wit
   }
 }));
 
+test("a second extension instance in one process never adopts a Vibe session the first holds", withTempDir(async (dir) => {
+  // An in-process subagent loads its own copy of the extension and pool. The
+  // on-disk claim is process-scoped, so ownership must also be enforced across
+  // pools in this process.
+  const spec = {
+    cwd: dir,
+    model: "fake-two",
+    permission: "deny" as const,
+    command: process.execPath,
+    args: [FAKE_AGENT, "--behavior", "provider-multi", "--report", join(dir, "report-{pid}.json")],
+  };
+  const answerTo = (text: string): AssistantMessage => ({
+    role: "assistant",
+    content: [{ type: "text", text }],
+    timestamp: Date.now(),
+  }) as unknown as AssistantMessage;
+  const firstInput = [systemMessage("Stay brief."), userMessage("First question")];
+  const records: unknown[] = [];
+  const seed = new VibeSessionPool({ onPersist: (record) => records.push(record) });
+  const owner = new VibeSessionPool();
+  const other = new VibeSessionPool();
+  try {
+    const first = await seed.runTurn({ ...spec, sessionId: "s1", messages: firstInput });
+    const reply = answerTo(first.text);
+    first.commitSync(reply);
+    const persisted = parsePersistedVibeSession(records[0]);
+    assert.ok(persisted, "the seed turn persisted no resumable session");
+    await seed.reset();
+
+    owner.adoptPersisted(dir, "a", persisted);
+    await owner.runTurn({
+      ...spec,
+      sessionId: "a",
+      messages: [...firstInput, reply, userMessage("Second question")],
+    });
+    assert.equal(owner.getLastDecision(dir, "a")?.reason, "restored");
+
+    other.adoptPersisted(dir, "b", persisted);
+    const blocked = await other.runTurn({
+      ...spec,
+      sessionId: "b",
+      messages: [...firstInput, reply, userMessage("Third question")],
+    });
+    assert.equal(blocked.reusedSession, false, "the second pool reused a session the first pool owns");
+    const decision = other.getLastDecision(dir, "b");
+    assert.notEqual(decision?.reason, "restored");
+    assert.match(String(decision?.detail), /another extension instance in this process/);
+    // Reports are written when an agent exits, so close both workers first.
+    await owner.reset();
+    await other.reset();
+    assert.equal(
+      reportFor(dir, "Third question").loadSession,
+      null,
+      "the second pool loaded the owner's Vibe session",
+    );
+    assert.equal(reportFor(dir, "Second question").loadSession?.sessionId, persisted.sessionId);
+  } finally {
+    await seed.reset();
+    await owner.reset();
+    await other.reset();
+  }
+}));
+
 test("a Vibe session another Pi process holds is not restored here", withTempDir(async (dir) => {
   // Two Pi processes can share one session file, and each would load the same
   // persisted Vibe conversation. Only the process that holds its claim may

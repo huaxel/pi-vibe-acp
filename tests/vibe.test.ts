@@ -507,14 +507,36 @@ test("a turn timeout names the silence instead of blaming a long task", async ()
       timeoutMs: 300,
     }),
     (error: unknown) => {
-      assert.match((error as Error).message, /did not answer within 300ms/);
+      const message = (error as Error).message;
       // A deadline that fires after total silence is not a slow model; the
-      // message has to say so, and say for how long.
-      assert.match((error as Error).message, /no update from the agent for \d+s/);
-      assert.match((error as Error).message, /stop the turn and retry/);
+      // message has to say so, and say for how long. The prompt was already
+      // sent, so it must not invite a replay.
+      assert.match(message, /without an update from the agent/);
+      assert.match(message, /not retried automatically/);
+      assert.doesNotMatch(message, /stop the turn and retry/);
       return true;
     },
   );
+  await cleanupAgent(agent);
+});
+
+test("an ask dialog longer than the inactivity deadline does not time out the turn", async () => {
+  const agent = fakeAgent("normal");
+  const result = await runVibeTask({
+    cwd: agent.dir,
+    prompt: "edit something",
+    ...spawnSpec(agent),
+    permission: "ask",
+    timeoutMs: 300,
+    confirm: async () => {
+      // Longer than the prompt's inactivity deadline: the dialog waits on a
+      // person, so the turn must stay alive while it is open.
+      await delay(600);
+      return true;
+    },
+  });
+  assert.equal(result.text, "Hello world");
+  assert.equal((await reportOf(agent)).permissionOutcomes[0], "selected:allow_once");
   await cleanupAgent(agent);
 });
 

@@ -491,6 +491,25 @@ type TurnBoundary =
   | { kind: "done"; stopReason: string; cancelled: boolean; usage?: AcpUsage }
   | { kind: "parked"; parks: ParkedCall[] };
 
+interface SharedSessionOwner {
+  pool: VibeSessionPool;
+  key: string;
+}
+
+/**
+ * In-process ownership of Vibe conversations, shared across pool instances.
+ *
+ * The on-disk claim is process-scoped, so it cannot tell two extension copies
+ * loaded by the same Pi process (for example a parent and an in-process
+ * subagent) apart. A module-level registry closes that gap: one pool per
+ * conversation id at a time, across every pool this process creates.
+ */
+const SHARED_SESSION_OWNERS_KEY = Symbol.for("pi-vibe-acp:session-owners");
+function sharedSessionOwners(): Map<string, SharedSessionOwner> {
+  const store = globalThis as Record<symbol, unknown>;
+  return (store[SHARED_SESSION_OWNERS_KEY] ??= new Map()) as Map<string, SharedSessionOwner>;
+}
+
 /**
  * Manages warm `vibe-acp` sessions keyed by working directory and Pi session so
  * multi-turn Pi conversations reuse Vibe's live session and only send
@@ -534,7 +553,7 @@ export class VibeSessionPool {
    * unexplained loss of continuity. A remote owner is kept separately because
    * its pid says nothing about whether it is still running here.
    */
-  private readonly foreign = new Map<string, { pid: number; remote: boolean }>();
+  private readonly foreign = new Map<string, { pid: number; remote: boolean; localInstance?: boolean }>();
   /** A resume point dropped because the claim could not be taken for an environmental reason. */
   private readonly unclaimed = new Map<string, string>();
   /** How long a resident worker may sit idle before it is closed. 0 disables. */
@@ -670,6 +689,18 @@ export class VibeSessionPool {
    */
   private rememberResumable(key: string, snapshot: ResumableSession | undefined): void {
     if (!snapshot) return;
+    const shared = sharedSessionOwners().get(snapshot.sessionId);
+    if (shared && shared.pool !== this) {
+      this.foreign.set(key, { pid: process.pid, remote: false, localInstance: true });
+      debugLog("session.snapshot-refused", {
+        cwd: snapshot.cwd,
+        sessionId: snapshot.sessionId,
+        reason: "held",
+        ownerPid: process.pid,
+      });
+      this.resumable.delete(key);
+      return;
+    }
     const claim = claimSessionLock(snapshot.sessionId);
     if (!claim.ok) {
       if (claim.reason === "held") this.foreign.set(key, claim.owner);
@@ -680,6 +711,10 @@ export class VibeSessionPool {
         reason: claim.reason,
         ownerPid: claim.reason === "held" ? claim.owner.pid : undefined,
       });
+      this.resumable.delete(key);
+      return;
+    }
+    if (!this.claimShared(snapshot.sessionId, key)) {
       this.resumable.delete(key);
       return;
     }
@@ -697,8 +732,27 @@ export class VibeSessionPool {
    * than free to load.
    */
   private ownSession(session: WarmSession): void {
+    const shared = sharedSessionOwners().get(session.sessionId);
+    if (shared && shared.pool !== this) {
+      debugLog("session.claim-unavailable", {
+        cwd: session.cwd,
+        sessionId: session.sessionId,
+        reason: "held",
+        ownerPid: process.pid,
+      });
+      return;
+    }
     const claim = claimSessionLock(session.sessionId);
     if (claim.ok) {
+      if (!this.claimShared(session.sessionId, session.key)) {
+        debugLog("session.claim-unavailable", {
+          cwd: session.cwd,
+          sessionId: session.sessionId,
+          reason: "held",
+          ownerPid: process.pid,
+        });
+        return;
+      }
       this.claimed.add(session.sessionId);
       return;
     }
@@ -726,8 +780,21 @@ export class VibeSessionPool {
     for (const id of [...this.claimed]) {
       if (held.has(id)) continue;
       this.claimed.delete(id);
+      const owners = sharedSessionOwners();
+      const owner = owners.get(id);
+      if (owner && owner.pool !== this) continue;
+      if (owner?.pool === this) owners.delete(id);
       releaseSessionLock(id);
     }
+  }
+
+  /** Record this pool as the in-process owner of a Vibe conversation id. */
+  private claimShared(sessionId: string, key: string): boolean {
+    const owners = sharedSessionOwners();
+    const existing = owners.get(sessionId);
+    if (existing && existing.pool !== this) return false;
+    owners.set(sessionId, { pool: this, key });
+    return true;
   }
 
   /** Whether another key in this pool already owns a Vibe session id. */
@@ -1695,11 +1762,13 @@ export class VibeSessionPool {
         const detail =
           foreign !== undefined && decided.reason === "cold-start" && foreign.remote
             ? "the persisted Vibe session is owned by a Pi process on another machine"
-            : foreign !== undefined && decided.reason === "cold-start" && isLockOwnerAlive(foreign.pid)
-              ? `the persisted Vibe session is owned by another live Pi process (pid ${foreign.pid})`
-              : unclaimed !== undefined && decided.reason === "cold-start"
-                ? `the persisted Vibe session was not resumed: ${unclaimed}`
-                : decided.detail;
+            : foreign !== undefined && decided.reason === "cold-start" && foreign.localInstance
+              ? "the persisted Vibe session is owned by another extension instance in this process"
+              : foreign !== undefined && decided.reason === "cold-start" && isLockOwnerAlive(foreign.pid)
+                ? `the persisted Vibe session is owned by another live Pi process (pid ${foreign.pid})`
+                : unclaimed !== undefined && decided.reason === "cold-start"
+                  ? `the persisted Vibe session was not resumed: ${unclaimed}`
+                  : decided.detail;
         this.recordDecision(key, options.cwd, {
           reason: decided.reason,
           detail,

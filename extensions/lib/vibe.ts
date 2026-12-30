@@ -146,6 +146,9 @@ export async function runVibeTask(options: VibeRunOptions): Promise<VibeRunResul
   const toolTitles = new Map<string, string>();
   let lastProgressAt = 0;
   let lastUpdateAt = Date.now();
+  // Once session/prompt may have reached the agent, a failure must not be
+  // replayed: Vibe can write files or run commands before it reports anything.
+  let dispatched = false;
 
   let client: AcpClient | undefined;
   const hooks = {
@@ -307,6 +310,7 @@ export async function runVibeTask(options: VibeRunOptions): Promise<VibeRunResul
     heartbeat?.unref();
     stagedHome.sync();
     try {
+      dispatched = true;
       const result = await client.prompt(sessionId, options.prompt, {
         signal: options.signal,
         timeoutMs,
@@ -366,11 +370,12 @@ export async function runVibeTask(options: VibeRunOptions): Promise<VibeRunResul
         truncated: textTruncated,
       };
     }
-    // Startup failures (missing binary, no session, a refused option) deserve
-    // the same translated message as a failed turn.
+    // Startup failures and failures after the prompt was sent both get the
+    // translated message; `dispatched` keeps a post-send failure final.
     throw explainTurnError(error, authMethodCount, {
       stage,
       silentMs: Date.now() - lastUpdateAt,
+      dispatched,
     });
   } finally {
     // A stuck close must not delay delivery of the result, error, or cancellation.
@@ -462,7 +467,8 @@ function createClient(
     onUpdate: (update: AcpSessionUpdate) => void;
   },
 ): AcpClient {
-  return new AcpClient({
+  let client: AcpClient | undefined;
+  client = new AcpClient({
     command: options.command,
     args: options.args,
     cwd: options.cwd,
@@ -471,13 +477,24 @@ function createClient(
     onSessionUpdate: (sessionId, update) => {
       if (sessionId === hooks.sessionId()) hooks.onUpdate(update);
     },
-    onPermissionRequest: (request) => {
+    onPermissionRequest: async (request) => {
       if (!request?.sessionId || request.sessionId !== hooks.sessionId() || options.signal?.aborted) {
         return { outcome: "cancelled" };
       }
-      return decidePermission(request, permission, options.confirm, hooks.toolTitle, options.signal);
+      // A dialog waits on a person, not on the agent. Judging that wait by the
+      // prompt's activity clock would time out a turn whose approval is still on
+      // screen; the prompt's hard ceiling still bounds it.
+      const resume = permission === "ask" && options.confirm
+        ? client?.pausePromptInactivity(request.sessionId)
+        : undefined;
+      try {
+        return await decidePermission(request, permission, options.confirm, hooks.toolTitle, options.signal);
+      } finally {
+        resume?.();
+      }
     },
   });
+  return client;
 }
 
 export async function decidePermission(
