@@ -1,7 +1,33 @@
 import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AssistantMessage, JsonObject, Message, ToolResultMessage } from "@earendil-works/pi-ai";
-import { AcpAbortError, AcpClient, AcpTimeoutError, detectAgentVersion, resolveCommand, resolvePromptMaxTimeoutMs } from "./acp-client.js";
+import {
+  AcpAbortError,
+  AcpTimeoutError,
+  CLIENT_METHODS,
+  detectAgentVersion,
+  readUsageMeta,
+  resolveCommand,
+  supportsImagePrompt,
+  supportsSessionClose,
+  type AcpClient,
+  type AcpClientCapabilities,
+  type AcpContentBlock,
+  type AcpConfigOption,
+  type AcpImageContent,
+  type AcpPermissionOutcome,
+  type AcpPermissionRequest,
+  type AcpPromptResult,
+  type AcpSessionLoadResult,
+  type AcpSessionMode,
+  type AcpSessionUpdate,
+  type AcpUsage,
+} from "@juanbenjumea/pi-agent-runtime/acp";
+import {
+  createVibeAcpClient,
+  resolvePromptMaxTimeoutMs,
+  type AcpSessionRetrying,
+} from "./vibe-acp.js";
 import {
   isMcpParkedCall,
   planClientRequest,
@@ -11,8 +37,14 @@ import {
   type McpParkedCall,
   type ParkedCall,
 } from "./client-bridge.js";
-import { bridgeToolFromTitle, startPiMcpBridge, type AcpMcpServerDescriptor, type PiMcpBridgeHandle } from "./mcp-bridge.js";
-import { bridgeToolsFingerprint, type BridgeToolDef } from "./provider-tools.js";
+import {
+  bridgeToolFromTitle,
+  bridgeToolsFingerprint,
+  startMcpBridge,
+  type BridgeMcpServerDescriptor,
+  type BridgeToolDef,
+  type McpBridgeHandle,
+} from "@juanbenjumea/pi-agent-runtime/mcp";
 import {
   isVibeCompactionError,
   isVibeCompactionUpdate,
@@ -39,24 +71,6 @@ import { acpImagesFromMessages, acpImagesFromToolResult } from "./images.js";
 import { readEnvVar } from "./env.js";
 import { buildStagedVibeEnv, openVibeHome, type VibeHomeLease } from "./vibe-home.js";
 import { readModelIdentity } from "./model-catalog.js";
-import {
-  CLIENT_METHODS,
-  readUsageMeta,
-  supportsImagePrompt,
-  supportsSessionClose,
-  type AcpClientCapabilities,
-  type AcpContentBlock,
-  type AcpConfigOption,
-  type AcpImageContent,
-  type AcpPermissionOutcome,
-  type AcpPermissionRequest,
-  type AcpPromptResult,
-  type AcpSessionLoadResult,
-  type AcpSessionMode,
-  type AcpSessionRetrying,
-  type AcpSessionUpdate,
-  type AcpUsage,
-} from "./protocol.js";
 import {
   addUsage,
   applyConfig,
@@ -385,7 +399,7 @@ interface WarmSession {
    */
   toolTitles: Map<string, string>;
   /** Loopback MCP server exposing Pi tools to this Vibe session. */
-  bridge?: PiMcpBridgeHandle;
+  bridge?: McpBridgeHandle;
   /** Fingerprint of the client tools this session was created with. */
   bridgeKey: string;
   /**
@@ -2043,14 +2057,14 @@ export class VibeSessionPool {
     const clientName = effectiveClientName(options);
     const bridgeTools = options.bridgeTools ?? [];
     const commandNamesBySession = new Map<string, VibeCommandNames>();
-    let mcpBridge: PiMcpBridgeHandle | undefined;
-    let mcpServers: AcpMcpServerDescriptor[] | undefined;
+    let mcpBridge: McpBridgeHandle | undefined;
+    let mcpServers: BridgeMcpServerDescriptor[] | undefined;
     const bridgeOnly = Boolean(
       options.env && readEnvVar(options.env, "VIBE_DEFAULT_AGENT") === "pi-bridge",
     );
     const version = await detectAgentVersion(
       {
-        command: options.command,
+        command: resolveCommand(options.command, "vibe-acp"),
         args: options.args,
         cwd: options.cwd,
         env: options.env,
@@ -2080,7 +2094,7 @@ export class VibeSessionPool {
       modelIdentity,
     });
 
-    const client = new AcpClient({
+    const client = createVibeAcpClient({
       command: options.command,
       args: options.args,
       cwd: options.cwd,
@@ -2195,7 +2209,7 @@ export class VibeSessionPool {
       authMethodCount = init.authMethods?.length ?? 0;
       const closeSupported = supportsSessionClose(init);
       if (bridgeTools.length > 0) {
-        mcpBridge = await startPiMcpBridge({
+        mcpBridge = await startMcpBridge({
           tools: bridgeTools,
           onResultTruncated: options.onDisclosure
             ? ({ tool, chars, limit }) =>
@@ -2367,7 +2381,7 @@ async function closeSession(session: WarmSession): Promise<void> {
   session.pending = undefined;
   session.bufferedUpdates.length = 0;
   session.terminals.clear();
-  session.bridge?.failAll("Pi session closed while action was parked");
+  session.bridge?.failAllParks("Pi session closed while action was parked");
   if (session.closeSupported) {
     await session.client.closeSession(session.sessionId).catch(() => undefined);
   }
@@ -2513,7 +2527,7 @@ export function describeLaunch(
 ): string {
   const env = effectiveEnv(options);
   const profile = [
-    resolveCommand(options.command),
+    resolveCommand(options.command, "vibe-acp"),
     options.args ?? [],
     LAUNCH_ENV_NAMES.map((name) => readEnvVar(env, name) ?? null),
     effectiveClientName(options),

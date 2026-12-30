@@ -11,7 +11,7 @@ import {
   type Message,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { AcpError } from "../extensions/lib/acp-client.js";
+import { AcpError } from "@juanbenjumea/pi-agent-runtime/acp";
 import {
   isVibeCompactionError,
   isVibeCompactionUpdate,

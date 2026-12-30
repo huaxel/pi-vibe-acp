@@ -1,11 +1,14 @@
 import { spawn } from "node:child_process";
-import { AcpAbortError, AcpClient } from "./acp-client.js";
+import { AcpAbortError, supportsSessionClose, type AcpClient } from "@juanbenjumea/pi-agent-runtime/acp";
 import {
-  supportsSessionClose,
+  createVibeAcpClient,
+  readAccount,
+  readAuthStatus,
+  readIdentity,
   type AcpAccount,
   type AcpAuthStatus,
   type AcpIdentity,
-} from "./protocol.js";
+} from "./vibe-acp.js";
 import { explainTurnError, VibeAcpError } from "./vibe.js";
 
 const ATTESTATION_TIMEOUT_MS = 5_000;
@@ -209,9 +212,9 @@ export async function readSessionAttestation(
   };
 
   const [authStatus, identity, account] = await Promise.all([
-    safe(() => client.readAuthStatus(reqOpts)),
-    safe(() => client.readIdentity(sessionId, reqOpts)),
-    safe(() => client.readAccount(sessionId, reqOpts)),
+    safe(() => readAuthStatus(client, reqOpts)),
+    safe(() => readIdentity(client, sessionId, reqOpts)),
+    safe(() => readAccount(client, sessionId, reqOpts)),
   ]);
 
   const supported = Boolean(authStatus || identity || account);
@@ -338,7 +341,7 @@ export async function runVibeLogin(options: RunVibeLoginOptions): Promise<VibeLo
   let authMethodCount = 0;
 
   try {
-    client = new AcpClient({
+    client = createVibeAcpClient({
       command: options.command,
       args: options.args,
       cwd: options.cwd,

@@ -16,8 +16,7 @@
 
 import { randomBytes } from "node:crypto";
 import type { JsonObject, ToolResultMessage } from "@earendil-works/pi-ai";
-import { CLIENT_METHODS } from "./protocol.js";
-import type { DeferredClientRequest } from "./acp-client.js";
+import { CLIENT_METHODS, type DeferredClientRequest } from "@juanbenjumea/pi-agent-runtime/acp";
 
 /** Fields shared by every action parked on Pi, regardless of transport. */
 export interface ParkedCallBase {

@@ -3,20 +3,24 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import {
   AcpAbortError,
-  AcpClient,
   AcpTimeoutError,
+  detectAgentVersion,
+  parseAgentVersion,
+  resolveCommand,
+  supportsImagePrompt,
+  supportsSessionClose,
+} from "@juanbenjumea/pi-agent-runtime/acp";
+import {
+  createVibeAcpClient,
   DEFAULT_INIT_TIMEOUT_MS,
   DEFAULT_PROMPT_MAX_TIMEOUT_MS,
   INIT_TIMEOUT_ENV,
   PROMPT_MAX_TIMEOUT_ENV,
-  detectAgentVersion,
-  parseAgentVersion,
-  resolveCommand,
   resolveInitTimeoutMs,
   resolvePromptMaxTimeoutMs,
-} from "../extensions/lib/acp-client.js";
+  type VibeAcpClientOptions,
+} from "../extensions/lib/vibe-acp.js";
 import { explainTurnError } from "../extensions/lib/vibe.js";
-import { supportsImagePrompt, supportsSessionClose } from "../extensions/lib/protocol.js";
 import { fakeAgent, delay, waitFor } from "./helpers.js";
 
 function refusalMarker(agent: ReturnType<typeof fakeAgent>): string {
@@ -24,8 +28,8 @@ function refusalMarker(agent: ReturnType<typeof fakeAgent>): string {
   return `${reportPath}.refused`;
 }
 
-function connect(agent: ReturnType<typeof fakeAgent>, overrides: Partial<ConstructorParameters<typeof AcpClient>[0]> = {}) {
-  return new AcpClient({
+function connect(agent: ReturnType<typeof fakeAgent>, overrides: Partial<VibeAcpClientOptions> = {}) {
+  return createVibeAcpClient({
     command: agent.command,
     args: agent.args,
     cwd: agent.dir,
@@ -276,10 +280,10 @@ test("session/close counts as advertised only when its capability is an object",
 });
 
 test("a blank command override falls back to vibe-acp instead of crashing spawn", () => {
-  assert.equal(resolveCommand(undefined), "vibe-acp");
-  assert.equal(resolveCommand(""), "vibe-acp");
-  assert.equal(resolveCommand("   "), "vibe-acp");
-  assert.equal(resolveCommand(" /opt/vibe-acp "), "/opt/vibe-acp");
+  assert.equal(resolveCommand(undefined, "vibe-acp"), "vibe-acp");
+  assert.equal(resolveCommand("", "vibe-acp"), "vibe-acp");
+  assert.equal(resolveCommand("   ", "vibe-acp"), "vibe-acp");
+  assert.equal(resolveCommand(" /opt/vibe-acp ", "vibe-acp"), "/opt/vibe-acp");
 });
 
 test("an abort waits out a real grace window instead of giving up at once", async () => {

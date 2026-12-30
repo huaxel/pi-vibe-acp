@@ -1,5 +1,4 @@
-import { AcpError } from "./acp-client.js";
-import type { AcpSessionUpdate } from "./protocol.js";
+import { AcpError, type AcpSessionUpdate } from "@juanbenjumea/pi-agent-runtime/acp";
 import { scanToml, tomlString, type TomlStatement } from "./toml.js";
 
 /**

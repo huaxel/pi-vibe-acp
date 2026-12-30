@@ -7,10 +7,17 @@ import type {
   ModelsRefreshResult,
   ThinkingLevelMap,
 } from "@earendil-works/pi-ai";
-import { AcpClient, detectAgentVersion, resolveCommand } from "./acp-client.js";
+import {
+  AcpClient,
+  detectAgentVersion,
+  resolveCommand,
+  supportsImagePrompt,
+  supportsSessionClose,
+  type AcpConfigOption,
+} from "@juanbenjumea/pi-agent-runtime/acp";
+import { createVibeAcpClient } from "./vibe-acp.js";
 import { readEnvVar } from "./env.js";
 import { readConfiguredVision, readModelCatalog } from "./model-catalog.js";
-import { supportsImagePrompt, supportsSessionClose, type AcpConfigOption } from "./protocol.js";
 import { explainTurnError } from "./vibe.js";
 import { buildStagedVibeEnv, openVibeHome, type VibeHomeLease } from "./vibe-home.js";
 
@@ -143,7 +150,7 @@ export async function refreshVibeModelsInRegistry(registry: VibeModelRegistryVie
 function discoveryCacheKey(options: DiscoverVibeModelsOptions): string {
   const env = options.env ?? process.env;
   return JSON.stringify([
-    resolveCommand(options.command),
+    resolveCommand(options.command, "vibe-acp"),
     options.args ?? [],
     options.cwd,
     options.clientName ?? env.PI_VIBE_ACP_CLIENT_NAME ?? "pi",
@@ -196,7 +203,7 @@ export async function discoverVibeModels(
 
   try {
     const version = await detectAgentVersion({
-      command: options.command,
+      command: resolveCommand(options.command, "vibe-acp"),
       args: options.args,
       cwd: options.cwd,
       env: options.env,
@@ -208,7 +215,7 @@ export async function discoverVibeModels(
       mode: "probe",
       sharedHome: stagedHome.shared,
     });
-    client = new AcpClient({
+    client = createVibeAcpClient({
       command: options.command,
       args: options.args,
       cwd: options.cwd,
@@ -399,7 +406,7 @@ export function isVibeAcpAvailable(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
-  const bin = resolveCommand(command ?? readEnvVar(env, "VIBE_ACP_BIN", platform));
+  const bin = resolveCommand(command ?? readEnvVar(env, "VIBE_ACP_BIN", platform), "vibe-acp");
   const isWindows = platform === "win32";
   const explicit = isAbsolute(bin) || bin.includes("/") || bin.includes("\\") ||
     (isWindows && Boolean(win32.parse(bin).root));

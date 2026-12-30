@@ -9,8 +9,8 @@ import type {
   ToolResultMessage,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { bridgeToolFromTitle, startPiMcpBridge } from "../extensions/lib/mcp-bridge.js";
-import { normalizeBridgeInputSchema, projectBridgeTools } from "../extensions/lib/provider-tools.js";
+import { bridgeToolFromTitle, normalizeBridgeInputSchema, startMcpBridge } from "@juanbenjumea/pi-agent-runtime/mcp";
+import { projectVibeBridgeTools } from "../extensions/lib/bridge-tools.js";
 import {
   applyBridgeOnlyEnv,
   bridgeEnabled,
@@ -71,7 +71,7 @@ type JsonResponse = {
   post: (body: unknown, overrideSession?: string | null) => Promise<{ status: number; body: any }>;
 };
 
-async function openMcp(descriptor: ReturnType<typeof projectBridgeTools> extends never ? never : any): Promise<JsonResponse> {
+async function openMcp(descriptor: ReturnType<typeof projectVibeBridgeTools> extends never ? never : any): Promise<JsonResponse> {
   const headers = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
@@ -100,7 +100,7 @@ async function openMcp(descriptor: ReturnType<typeof projectBridgeTools> extends
 }
 
 test("projects Pi tools for MCP, excluding Vibe delegation and keeping codemode", () => {
-  const tools = projectBridgeTools([
+  const tools = projectVibeBridgeTools([
     { name: "vibe", description: "delegate", parameters: { type: "object" } },
     { name: "codemode", description: "Run code", parameters: { type: "object", properties: { code: { type: "string" } } } },
     { name: "bash", description: "Shell", parameters: { type: "object", properties: { command: { type: "string" } } } },
@@ -128,10 +128,10 @@ test("bridgeEnabled honors explicit setting first, then PI_VIBE_ACP_BRIDGE, defa
 });
 
 test("loopback bridge escalates long calls and settles them through bridge_poll_result", async () => {
-  const tools = projectBridgeTools([
+  const tools = projectVibeBridgeTools([
     { name: "bash", description: "Shell", parameters: { type: "object", properties: { command: { type: "string" } } } },
   ]);
-  const bridge = await startPiMcpBridge({ tools, escalateAfterMs: 40, pollWaitMs: 2_000 });
+  const bridge = await startMcpBridge({ tools, escalateAfterMs: 40, pollWaitMs: 2_000 });
   try {
     const mcp = await openMcp(bridge.descriptor);
     const parks: Array<{ callId: string; toolName: string }> = [];
@@ -173,10 +173,10 @@ test("loopback bridge escalates long calls and settles them through bridge_poll_
 });
 
 test("aborting a parked HTTP call cleans up without escalating", async () => {
-  const tools = projectBridgeTools([
+  const tools = projectVibeBridgeTools([
     { name: "bash", description: "Shell", parameters: { type: "object", properties: { command: { type: "string" } } } },
   ]);
-  const bridge = await startPiMcpBridge({ tools, escalateAfterMs: 60 });
+  const bridge = await startMcpBridge({ tools, escalateAfterMs: 60 });
   try {
     const mcp = await openMcp(bridge.descriptor);
     const parks: Array<{ callId: string }> = [];
@@ -224,17 +224,17 @@ test("aborting a parked HTTP call cleans up without escalating", async () => {
 });
 
 test("loopback bridge authenticates, lists tools, parks calls, and settles them", async () => {
-  const tools = projectBridgeTools([
+  const tools = projectVibeBridgeTools([
     { name: "codemode", description: "Run code", parameters: { type: "object", properties: { code: { type: "string" } } } },
   ]);
-  const bridge = await startPiMcpBridge({ tools, escalateAfterMs: 5_000 });
+  const bridge = await startMcpBridge({ tools, escalateAfterMs: 5_000 });
   try {
     const unauthorized = await fetch(bridge.descriptor.url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
     });
-    assert.equal(unauthorized.status, 401);
+    assert.equal(unauthorized.status, 403);
 
     const mcp = await openMcp(bridge.descriptor);
     const listed = await mcp.post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
@@ -706,11 +706,11 @@ test("bridge-only is ignored while the bridge is off", async () => {
 });
 
 test("truncating an oversized bridged result reports a disclosure", async () => {
-  const tools = projectBridgeTools([
+  const tools = projectVibeBridgeTools([
     { name: "codemode", description: "Run code", parameters: { type: "object", properties: { code: { type: "string" } } } },
   ]);
   const truncated: Array<{ tool: string; chars: number; limit: number }> = [];
-  const bridge = await startPiMcpBridge({
+  const bridge = await startMcpBridge({
     tools,
     escalateAfterMs: 5_000,
     onResultTruncated: (info) => truncated.push(info),

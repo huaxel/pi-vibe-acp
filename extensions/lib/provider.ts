@@ -19,7 +19,7 @@ import {
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import type { AcpClientCapabilities } from "./protocol.js";
+import type { AcpClientCapabilities } from "@juanbenjumea/pi-agent-runtime/acp";
 import {
   discoverVibeModels,
   isVibeAcpAvailable,
@@ -43,11 +43,8 @@ import {
   type Disclosure,
   type DisclosureRecord,
 } from "./disclosures.js";
-import {
-  projectBridgeTools,
-  type BridgeToolDef,
-  type ProviderToolSource,
-} from "./provider-tools.js";
+import type { BridgeToolDef, ProviderToolSource } from "@juanbenjumea/pi-agent-runtime/mcp";
+import { projectVibeBridgeTools } from "./bridge-tools.js";
 import { VIBE_PERMISSIONS, type VibePermission } from "./vibe.js";
 
 /** Coalesce rapid Vibe chunks before pushing to Pi so the TUI does not re-render per token. */
@@ -192,7 +189,7 @@ export function applyBridgeOnlyEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /** Project the transcript's current Pi tools into bridge definitions. */
 export function bridgeToolsForMessages(messages: readonly Message[]): BridgeToolDef[] {
-  return projectBridgeTools(getCurrentTools(messages) as unknown as ProviderToolSource[]);
+  return projectVibeBridgeTools(getCurrentTools(messages) as unknown as ProviderToolSource[]);
 }
 
 function resolveThinkingLevel(
@@ -454,7 +451,7 @@ export function createVibeRuntime(deps: CreateVibeProviderOptions): {
     const bridgeSources =
       deps.getActiveTools?.() ??
       [...(activeTools ?? [])].map((name) => ({ name, description: name, parameters: {} }));
-    const bridgeTools = runtime.bridge ? projectBridgeTools(bridgeSources) : [];
+    const bridgeTools = runtime.bridge ? projectVibeBridgeTools(bridgeSources) : [];
     return deps.pool.prewarm({
       cwd: deps.getCwd(),
       sessionId: deps.getSessionId?.(),

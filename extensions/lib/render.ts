@@ -1,4 +1,4 @@
-import type { AcpUsage } from "./protocol.js";
+import type { AcpUsage } from "@juanbenjumea/pi-agent-runtime/acp";
 import type { UsageVersionInfo } from "./usage-version.js";
 import type { VibeStage } from "./vibe.js";
 

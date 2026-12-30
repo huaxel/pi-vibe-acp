@@ -1,5 +1,5 @@
 import type { ImageContent, Message, ToolResultMessage } from "@earendil-works/pi-ai";
-import type { AcpImageContent } from "./protocol.js";
+import type { AcpImageContent } from "@juanbenjumea/pi-agent-runtime/acp";
 
 /** Image forms Vibe's ACP boundary accepts. Other blocks keep their established text rendering. */
 export const ACP_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([

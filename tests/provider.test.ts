@@ -16,7 +16,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { calculateContextTokens, estimateTokens } from "@earendil-works/pi-coding-agent";
-import { PROMPT_MAX_TIMEOUT_ENV } from "../extensions/lib/acp-client.js";
+import { PROMPT_MAX_TIMEOUT_ENV } from "../extensions/lib/vibe-acp.js";
 import { createVibeProvider, createVibeRuntime, VIBE_API_ID, VIBE_PROVIDER_ID } from "../extensions/lib/provider.js";
 import {
   buildThinkingLevelMap,

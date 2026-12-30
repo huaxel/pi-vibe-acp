@@ -2,20 +2,14 @@ import { statSync } from "node:fs";
 import { readSessionAttestation, type VibeAttestation } from "./account.js";
 import {
   AcpAbortError,
-  AcpClient,
   AcpError,
   AcpTimeoutError,
-  detectAgentVersion,
-  PROMPT_MAX_TIMEOUT_ENV,
-  resolvePromptMaxTimeoutMs,
-} from "./acp-client.js";
-import { piRetriesFailure } from "./retry.js";
-import { usageVersionInfo, type UsageVersionInfo } from "./usage-version.js";
-import { buildStagedVibeEnv, openVibeHome, type VibeHomeLease } from "./vibe-home.js";
-import {
   AGENT_METHODS,
+  detectAgentVersion,
   readUsageMeta,
+  resolveCommand,
   supportsSessionClose,
+  type AcpClient,
   type AcpConfigOption,
   type AcpPermissionOption,
   type AcpPermissionOutcome,
@@ -23,7 +17,15 @@ import {
   type AcpSessionNewResult,
   type AcpSessionUpdate,
   type AcpUsage,
-} from "./protocol.js";
+} from "@juanbenjumea/pi-agent-runtime/acp";
+import {
+  createVibeAcpClient,
+  PROMPT_MAX_TIMEOUT_ENV,
+  resolvePromptMaxTimeoutMs,
+} from "./vibe-acp.js";
+import { piRetriesFailure } from "./retry.js";
+import { usageVersionInfo, type UsageVersionInfo } from "./usage-version.js";
+import { buildStagedVibeEnv, openVibeHome, type VibeHomeLease } from "./vibe-home.js";
 
 /** How this client answers Vibe's tool-permission requests. */
 export type VibePermission = "deny" | "ask" | "approve";
@@ -255,7 +257,7 @@ export async function runVibeTask(options: VibeRunOptions): Promise<VibeRunResul
     if (options.signal?.aborted) throw new AcpAbortError("initialize");
     const version = await detectAgentVersion(
       {
-        command: options.command,
+        command: resolveCommand(options.command, "vibe-acp"),
         args: options.args,
         cwd: options.cwd,
         env: options.env,
@@ -397,7 +399,7 @@ export async function readVibeDoctor(
   let authMethodCount = 0;
   try {
     const version = await detectAgentVersion({
-      command: options.command,
+      command: resolveCommand(options.command, "vibe-acp"),
       args: options.args,
       cwd: options.cwd,
       env: options.env,
@@ -409,7 +411,7 @@ export async function readVibeDoctor(
       mode: "probe",
       sharedHome: stagedHome.shared,
     });
-    client = new AcpClient({
+    client = createVibeAcpClient({
       command: options.command,
       args: options.args,
       cwd: options.cwd,
@@ -468,7 +470,7 @@ function createClient(
   },
 ): AcpClient {
   let client: AcpClient | undefined;
-  client = new AcpClient({
+  client = createVibeAcpClient({
     command: options.command,
     args: options.args,
     cwd: options.cwd,

@@ -13,8 +13,7 @@ import type {
   ToolResultMessage,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { CLIENT_METHODS } from "../extensions/lib/protocol.js";
-import type { DeferredClientRequest } from "../extensions/lib/acp-client.js";
+import { CLIENT_METHODS, type DeferredClientRequest } from "@juanbenjumea/pi-agent-runtime/acp";
 import {
   buildCommand,
   planClientRequest,

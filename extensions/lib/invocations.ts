@@ -1,4 +1,4 @@
-import type { AcpSessionUpdate } from "./protocol.js";
+import type { AcpSessionUpdate } from "@juanbenjumea/pi-agent-runtime/acp";
 
 /**
  * Quote prompt text that Mistral Vibe would treat as instructions to itself.

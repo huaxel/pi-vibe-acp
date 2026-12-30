@@ -11,7 +11,7 @@ import {
   type Model,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { AcpAbortError, AcpError, AcpTimeoutError } from "../extensions/lib/acp-client.js";
+import { AcpAbortError, AcpError, AcpTimeoutError } from "@juanbenjumea/pi-agent-runtime/acp";
 import { createVibeProvider, VIBE_API_ID } from "../extensions/lib/provider.js";
 import { modelFromDiscovery } from "../extensions/lib/provider-models.js";
 import { VibeSessionPool } from "../extensions/lib/provider-session.js";
