@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Use `@juanbenjumea/pi-agent-runtime` 0.5.0 for the ACP client, MCP transport, loopback bridge, bridge tool projection, and environment lookup instead of bundling local copies, keeping only Vibe's extension methods, timeout env overrides, and bridge policy in the adapter.
+- Use `@juanbenjumea/pi-agent-runtime` 0.5.0 for the ACP client, MCP transport, loopback bridge, bridge tool projection, environment lookup, and launch-profile digest instead of bundling local copies, keeping only Vibe's extension methods, timeout env overrides, and bridge policy in the adapter.
 
 ## [0.13.1] - 2026-12-30
 

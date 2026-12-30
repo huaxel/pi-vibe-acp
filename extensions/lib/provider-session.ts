@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AssistantMessage, JsonObject, Message, ToolResultMessage } from "@earendil-works/pi-ai";
+import { digest } from "@juanbenjumea/pi-agent-runtime";
 import {
   AcpAbortError,
   AcpTimeoutError,
@@ -2533,7 +2534,7 @@ export function describeLaunch(
     effectiveClientName(options),
     effectiveClientVersion(options),
   ];
-  return createHash("sha256").update(JSON.stringify(profile)).digest("hex");
+  return digest(profile);
 }
 
 /**
