@@ -68,7 +68,7 @@ import {
 } from "./invocations.js";
 import { isVerifiedUsageVersion } from "./usage-version.js";
 import { acpImagesFromMessages, acpImagesFromToolResult } from "./images.js";
-import { readEnvVar } from "./env.js";
+import { readEnvVar } from "@juanbenjumea/pi-agent-runtime";
 import { buildStagedVibeEnv, openVibeHome, type VibeHomeLease } from "./vibe-home.js";
 import { readModelIdentity } from "./model-catalog.js";
 import {

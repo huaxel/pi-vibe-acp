@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { patchConfigAutoCompactThreshold } from "./compaction.js";
-import { readEnvVar } from "./env.js";
+import { readEnvVar } from "@juanbenjumea/pi-agent-runtime";
 
 /**
  * Private per-worker `VIBE_HOME` staging.

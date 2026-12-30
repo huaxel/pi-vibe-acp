@@ -1,5 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { readEnvVar } from "./env.js";
+import { readEnvVar } from "@juanbenjumea/pi-agent-runtime";
 import { CUMULATIVE_USAGE_VERSIONS, PER_TURN_USAGE_VERSIONS } from "./usage-version.js";
 
 /**

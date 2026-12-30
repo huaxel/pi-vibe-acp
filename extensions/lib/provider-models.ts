@@ -16,7 +16,7 @@ import {
   type AcpConfigOption,
 } from "@juanbenjumea/pi-agent-runtime/acp";
 import { createVibeAcpClient } from "./vibe-acp.js";
-import { readEnvVar } from "./env.js";
+import { readEnvVar } from "@juanbenjumea/pi-agent-runtime";
 import { readConfiguredVision, readModelCatalog } from "./model-catalog.js";
 import { explainTurnError } from "./vibe.js";
 import { buildStagedVibeEnv, openVibeHome, type VibeHomeLease } from "./vibe-home.js";

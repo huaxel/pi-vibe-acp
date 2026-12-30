@@ -30,7 +30,7 @@ import {
 } from "./provider-models.js";
 import { VibeSessionPool, type VibeProviderTurnResult } from "./provider-session.js";
 import { debugLog } from "./debug.js";
-import { readEnvVar } from "./env.js";
+import { readEnvVar } from "@juanbenjumea/pi-agent-runtime";
 import { formatDuration, previewText, retryStatus } from "./render.js";
 import { buildVibeSystemPrompt, strippedPromptSections } from "./system-prompt.js";
 import {
