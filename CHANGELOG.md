@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Forward the loopback bridge's own decisions (`bridge.call`, `bridge.escalate`,
+  `bridge.poll`) to `PI_VIBE_ACP_DEBUG`, so a turn that comes back `STILL RUNNING`
+  names the call ID and whether its record still exists.
+
 ## [0.13.2] - 2026-12-30
 
 - Use `@juanbenjumea/pi-agent-runtime` 0.5.0 for the ACP client, MCP transport, loopback bridge, bridge tool projection, environment lookup, and launch-profile digest instead of bundling local copies, keeping only Vibe's extension methods, timeout env overrides, and bridge policy in the adapter.
