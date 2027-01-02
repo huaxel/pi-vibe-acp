@@ -19,8 +19,10 @@ The report reads two independent sources:
   `cachedReadTokens`.
 
 Pi's own assistant `usage` for provider turns is context occupancy, not model
-spend, and carries no cache split (see the token accounting section in the
-README), so it is not used here.
+spend: its `cacheRead` is this turn's cached share applied to the occupancy, so
+the ratio is right while the absolute tokens are not the model's bill (see the
+token accounting section in the README). The report reads Vibe's counters
+instead.
 
 ## Measured baseline (2026-12-20, Vibe 3.2.x)
 

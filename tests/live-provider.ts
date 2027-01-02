@@ -262,9 +262,12 @@ try {
   const previous = sessionAfterTurn1.cumulativeUsage?.totalTokens ?? 0;
   const turnSpend = cumulative - previous;
   if (turnSpend <= 0) fail(`turn 2 did not report additional model-call usage: ${previous} → ${cumulative}`);
-  if (message2.usage.input + message2.usage.output !== message2.usage.totalTokens || message2.usage.cacheRead !== 0) {
+  if (message2.usage.input + message2.usage.cacheRead + message2.usage.output !== message2.usage.totalTokens) {
     fail("Pi's message usage should describe occupancy, not model-call spend");
   }
+  console.log(
+    `cache split: ${message2.usage.cacheRead} of ${message2.usage.input + message2.usage.cacheRead} prompt tokens`,
+  );
   console.log(`reuse ok: session ${sessionAfterTurn2.sessionId} used ${turnSpend} of ${cumulative} model-call tokens on turn 2`);
 } finally {
   await pool.reset();

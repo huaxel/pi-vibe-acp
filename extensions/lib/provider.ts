@@ -19,7 +19,7 @@ import {
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import type { AcpClientCapabilities } from "@juanbenjumea/pi-agent-runtime/acp";
+import type { AcpClientCapabilities, AcpUsage } from "@juanbenjumea/pi-agent-runtime/acp";
 import {
   discoverVibeModels,
   isVibeAcpAvailable,
@@ -322,6 +322,30 @@ function contextOccupancy(
     + estimateVisibleTokens([...addedMessages, output]);
 }
 
+/**
+ * Cached prompt tokens behind one turn, scaled to the occupancy Pi reports.
+ *
+ * Pi's `usage` splits a prompt into `input` (uncached) plus `cacheRead`, and
+ * the footer divides `cacheRead / (cacheRead + input)` to show a hit rate. ACP
+ * reports a single combined occupancy for a turn that may contain several model
+ * calls, so the split cannot be read off the occupancy itself. Take this turn's
+ * observed cache share — cached reads over prompt tokens across those calls, as
+ * Vibe counts them with cached reads inside prompt tokens — and apply it to the
+ * occupancy. Reporting zero instead claimed every Vibe turn missed the cache
+ * while those same turns were ~99% cached upstream.
+ *
+ * The share never exceeds the prompt it is applied to, so `cacheRead + input`
+ * still equals `occupied`: Pi's context meter and its silent-overflow check see
+ * exactly the numbers they saw before.
+ */
+export function cachedPromptShare(promptTokens: number, usage: AcpUsage | undefined): number {
+  if (promptTokens <= 0 || usage === undefined) return 0;
+  const cached = usage.cachedReadTokens;
+  if (cached === undefined || cached <= 0 || usage.inputTokens <= 0) return 0;
+  const share = Math.min(1, cached / usage.inputTokens);
+  return Math.min(promptTokens, Math.round(promptTokens * share));
+}
+
 function applyTurnUsage(
   output: AssistantMessage,
   result: VibeProviderTurnResult,
@@ -331,12 +355,13 @@ function applyTurnUsage(
   const replyEstimate = estimateVisibleTokens([output]);
   const occupied = contextOccupancy(output, result, messages, systemPrompt);
   // Pi uses totalTokens for the meter and input + cacheRead for silent
-  // overflow detection. Neither may carry Vibe's multi-call spend. ACP
-  // reports only combined occupancy, so estimate the visible reply portion
-  // and do not invent a cache split for the last model call, even when
-  // the turn-wide spend fits inside that occupancy.
+  // overflow detection. Neither may carry Vibe's multi-call spend, so the
+  // visible reply is estimated here and the rest of the occupancy is split by
+  // this turn's measured cache share rather than by its spend.
   output.usage.output = Math.min(occupied, replyEstimate);
-  output.usage.input = occupied - output.usage.output;
+  const promptTokens = occupied - output.usage.output;
+  output.usage.cacheRead = cachedPromptShare(promptTokens, result.usageDelta);
+  output.usage.input = promptTokens - output.usage.cacheRead;
   output.usage.totalTokens = occupied;
 }
 

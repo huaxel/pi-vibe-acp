@@ -17,7 +17,13 @@ import {
 } from "@earendil-works/pi-ai";
 import { calculateContextTokens, estimateTokens } from "@earendil-works/pi-coding-agent";
 import { PROMPT_MAX_TIMEOUT_ENV } from "../extensions/lib/vibe-acp.js";
-import { createVibeProvider, createVibeRuntime, VIBE_API_ID, VIBE_PROVIDER_ID } from "../extensions/lib/provider.js";
+import {
+  cachedPromptShare,
+  createVibeProvider,
+  createVibeRuntime,
+  VIBE_API_ID,
+  VIBE_PROVIDER_ID,
+} from "../extensions/lib/provider.js";
 import {
   buildThinkingLevelMap,
   discoverVibeModels,
@@ -566,9 +572,19 @@ for (const behavior of ["provider-context", "provider-no-context", "provider-est
         ? 32_000
         : estimateColdTokens(buildVibeSystemPrompt(messages), messages, message);
       if (estimateFits) assert.ok(expected > 125); // The entire spend fits the estimate.
+      // Pi's usage still describes occupancy: the cache split moves tokens
+      // between input and cacheRead without changing what Pi meters.
       assert.equal(calculateContextTokens(message.usage), expected);
-      assert.equal(message.usage.input + message.usage.output, expected);
-      assert.equal(message.usage.cacheRead, 0);
+      assert.equal(message.usage.input + message.usage.cacheRead + message.usage.output, expected);
+      // The footer divides cacheRead by cacheRead + input, so the split has to
+      // mirror what the agent reported: 1,288,576 of 1,302,686 prompt tokens for
+      // the large behaviors, 10 of 100 for the estimated-fit one.
+      const promptTokens = message.usage.input + message.usage.cacheRead;
+      const reported = behavior === "provider-estimated-fit" ? 0.1 : 1_288_576 / 1_302_686;
+      assert.ok(
+        Math.abs(message.usage.cacheRead / promptTokens - reported) < 0.005,
+        `cache hit ${message.usage.cacheRead / promptTokens} should mirror the reported ${reported}`,
+      );
       assert.deepEqual(pool.getStatus(dir)?.cumulativeUsage, {
         totalTokens: estimateFits ? 125 : 1_310_846,
         inputTokens: estimateFits ? 100 : 1_302_686,
@@ -580,6 +596,24 @@ for (const behavior of ["provider-context", "provider-no-context", "provider-est
     }
   }));
 }
+
+test("cachedPromptShare mirrors the reported cache share without exceeding the prompt", () => {
+  // Vibe counts cached reads inside prompt tokens, so the share is cached/input.
+  assert.equal(cachedPromptShare(1_000, { inputTokens: 1_000, outputTokens: 10, totalTokens: 1_010, cachedReadTokens: 990 }), 990);
+  assert.equal(cachedPromptShare(93, { inputTokens: 100, outputTokens: 5, totalTokens: 105, cachedReadTokens: 10 }), 9);
+  // No cache report at all is the one honest zero: agents that omit the field
+  // never claimed a hit, and inventing one would overstate savings.
+  assert.equal(cachedPromptShare(1_000, undefined), 0);
+  assert.equal(cachedPromptShare(1_000, { inputTokens: 1_000, outputTokens: 10, totalTokens: 1_010 }), 0);
+  assert.equal(cachedPromptShare(1_000, { inputTokens: 1_000, outputTokens: 10, totalTokens: 1_010, cachedReadTokens: 0 }), 0);
+  // Guards: a negative or absent prompt, and an inconsistent agent whose
+  // cached reads exceed its prompt, must not produce a negative or oversized
+  // split — `cacheRead + input` has to stay equal to the occupancy Pi meters.
+  assert.equal(cachedPromptShare(0, { inputTokens: 1_000, outputTokens: 10, totalTokens: 1_010, cachedReadTokens: 900 }), 0);
+  assert.equal(cachedPromptShare(-5, { inputTokens: 1_000, outputTokens: 10, totalTokens: 1_010, cachedReadTokens: 900 }), 0);
+  assert.equal(cachedPromptShare(1_000, { inputTokens: 0, outputTokens: 10, totalTokens: 10, cachedReadTokens: 900 }), 0);
+  assert.equal(cachedPromptShare(1_000, { inputTokens: 500, outputTokens: 10, totalTokens: 510, cachedReadTokens: 900 }), 1_000);
+});
 
 /** Estimated tokens of what the bridge would send for this message: everything but thinking. */
 function visibleTokens(message: Message): number {
@@ -620,7 +654,12 @@ test("turns without a fresh gauge add every message since the last one", withTem
       if (index > 0) expected += visibleTokens(input) + visibleTokens(message);
       assert.equal(message.usage.totalTokens, expected, `turn ${index + 1}`);
       assert.equal(message.usage.output, visibleTokens(message), `turn ${index + 1} output`);
-      assert.equal(message.usage.input, expected - visibleTokens(message), `turn ${index + 1} input`);
+      // `input` excludes the cached share, so the prompt part is the sum.
+      assert.equal(
+        message.usage.input + message.usage.cacheRead,
+        expected - visibleTokens(message),
+        `turn ${index + 1} prompt`,
+      );
     }
     assert.ok(expected > 72_000);
   } finally {
@@ -668,7 +707,7 @@ test("restoring a persisted session carries the gauge replayed by session/load",
     const expected = 32_000 + visibleTokens(turn2Input) + visibleTokens(msg2);
     assert.equal(msg2.usage.totalTokens, expected);
     assert.equal(msg2.usage.output, visibleTokens(msg2));
-    assert.equal(msg2.usage.input, expected - visibleTokens(msg2));
+    assert.equal(msg2.usage.input + msg2.usage.cacheRead, expected - visibleTokens(msg2));
   } finally {
     await restoredPool.reset();
   }
@@ -853,9 +892,11 @@ test("provider streams thinking, text, status, and reuses warm session with delt
   assert.equal(msg1.content[0]?.type, "thinking");
   assert.equal(msg1.content[1]?.type, "text");
   assert.match((msg1.content[1] as { text: string }).text, /reply 1:/);
-  assert.equal(msg1.usage.input + msg1.usage.output, 100);
-  assert.equal(msg1.usage.cacheRead, 0);
+  assert.equal(msg1.usage.input + msg1.usage.cacheRead + msg1.usage.output, 100);
   assert.equal(msg1.usage.totalTokens, 100);
+  // This behavior echoes the whole cold prompt, so the estimated reply already
+  // fills the occupancy and no prompt tokens are left to attribute to cache.
+  assert.equal(msg1.usage.cacheRead, 0);
   assert.ok(statuses.some((s) => s?.includes("read: file-1.ts")));
   assert.equal(statuses.at(-1), undefined);
 
@@ -871,7 +912,15 @@ test("provider streams thinking, text, status, and reuses warm session with delt
   // Context grows even though the spend delta is the same as on turn 1.
   assert.equal(msg2.usage.input + msg2.usage.cacheRead + msg2.usage.output, 200);
   assert.equal(msg2.usage.output, visibleTokens(msg2));
-  assert.equal(msg2.usage.cacheRead, 0);
+  // 10 of the 100 prompt tokens the agent reported were served from cache, so
+  // the footer's cacheRead / (cacheRead + input) follows that share.
+  const prompt2 = msg2.usage.cacheRead + msg2.usage.input;
+  assert.ok(prompt2 > 0, "turn 2 has no prompt tokens to split");
+  const hit2 = msg2.usage.cacheRead / prompt2;
+  assert.ok(
+    Math.abs(hit2 - 0.1) < 0.02,
+    `turn 2 cache hit ${hit2} should follow the reported 10%: ${msg2.usage.cacheRead} of ${prompt2}`,
+  );
   assert.equal(pool.getStatus(dir)?.cumulativeUsage?.cachedReadTokens, 20);
   assert.equal(msg2.usage.totalTokens, 200);
   assert.equal(pool.getStatus(dir)?.cumulativeUsage?.totalTokens, 250);

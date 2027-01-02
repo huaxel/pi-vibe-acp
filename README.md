@@ -378,10 +378,13 @@ model calls; summing their usage would inflate Pi's context meter and trigger
 unnecessary compaction. Vibe's own compaction is kept behind Pi's: its threshold is staged
 to the maximum for the model's window, and any Vibe-side compaction is turned
 into a context-overflow error so Pi compacts instead of the model answering
-from Vibe's summary. A turn's cached reads cannot be assigned to the last model call
-from these counters, even if the turn's usage fits inside the context. See
-`/vibe` for warm-session model-call totals, including reported cache reads and
-their hit percentage, and use the dashboard as the billing record. See
+from Vibe's summary. A turn's cached reads cannot be assigned to a single model
+call from these counters, so `cacheRead` carries this turn's measured cached
+share (`cachedReadTokens` over `inputTokens`) applied to the occupancy and
+`input` carries the rest: the two still sum to exactly what Pi meters, while the
+footer's cache hit rate follows the agent's real cache use instead of reading 0%.
+See `/vibe` for warm-session model-call totals, including reported cache reads
+and their hit percentage, and use the dashboard as the billing record. See
 [docs/cache.md](docs/cache.md) for measuring prompt-cache hit rates with
 `npm run cache:report`.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- Report the prompt-cache share Vibe measured in Pi's `usage` for `vibe/*` turns
+  instead of a hard `cacheRead: 0`, so the footer's cache hit rate and anything
+  else reading Pi's usage follow the agent's real cache use. The split is scaled
+  to the occupancy Pi meters, keeping `input + cacheRead` unchanged.
+
 ## [0.13.3] - 2027-01-02
 
 - Adopt `@juanbenjumea/pi-agent-runtime` 0.5.1 so escalated loopback bridge
