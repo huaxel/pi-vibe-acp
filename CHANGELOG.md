@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Adopt `@juanbenjumea/pi-agent-runtime` 0.5.1 so escalated loopback bridge
+  calls survive an agent recycling its Streamable HTTP MCP session mid-turn
+  (and emit `bridge.session.close` / `bridge.escalation.evict` debug events).
 - Forward the loopback bridge's own decisions (`bridge.call`, `bridge.escalate`,
   `bridge.poll`) to `PI_VIBE_ACP_DEBUG`, so a turn that comes back `STILL RUNNING`
   names the call ID and whether its record still exists.
