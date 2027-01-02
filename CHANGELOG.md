@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Pin `ws` to 8.23.4 and `minimatch` to 11.0.33 through `overrides`: advisories
+  published against the versions the Pi SDK pulls in (high in `ws`, moderate in
+  `minimatch`) fail the dependency-advisory gate even though the tree is
+  unchanged.
+
 ## [0.13.2] - 2026-12-30
 
 - Use `@juanbenjumea/pi-agent-runtime` 0.5.0 for the ACP client, MCP transport, loopback bridge, bridge tool projection, environment lookup, and launch-profile digest instead of bundling local copies, keeping only Vibe's extension methods, timeout env overrides, and bridge policy in the adapter.
