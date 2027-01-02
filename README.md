@@ -568,10 +568,11 @@ which is the knob the metering experiment in [docs/metering.md](docs/metering.md
 uses to test whether client identity affects billing.
 
 `PI_VIBE_ACP_DEBUG=<path>` appends one JSON line per decision: handshake timings,
-whether a turn adopted, reused, or rebuilt a session, silence, and turn
-boundaries. Off unless set. This is what to attach to a bug report about a turn
-that felt stalled — the status bar is overwritten by the next update and the
-agent's frames are gone once consumed.
+whether a turn adopted, reused, or rebuilt a session, silence, turn boundaries,
+and the bridge's own `bridge.call`/`bridge.escalate`/`bridge.poll` events, which
+name the call ID behind a `STILL RUNNING` result. Off unless set. This is what to
+attach to a bug report about a turn that felt stalled — the status bar is
+overwritten by the next update and the agent's frames are gone once consumed.
 
 `PI_VIBE_ACP_NO_PREWARM=1` disables the warm-agent handshake described next, and
 `PI_VIBE_ACP_IDLE_REAP_MS` sets how long a warm worker may sit unprompted before

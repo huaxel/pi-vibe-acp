@@ -334,6 +334,57 @@ test("bridged tool calls become real Pi tool calls and resume the same Vibe turn
   }
 });
 
+test("bridge decisions reach the opt-in debug log", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-vibe-mcp-debug-"));
+  const reportPath = join(dir, "report.json");
+  const logPath = join(dir, "events.jsonl");
+  const previousDebug = process.env.PI_VIBE_ACP_DEBUG;
+  process.env.PI_VIBE_ACP_DEBUG = logPath;
+  const pool = new VibeSessionPool();
+  const runtime = createVibeRuntime({
+    pool,
+    getCwd: () => dir,
+    getSettings: () => ({ permission: "approve", bridge: true }),
+    getActiveTools: () => [
+      { name: "codemode", description: "Run code", parameters: { type: "object", properties: { code: { type: "string" } } } },
+    ],
+    args: [FAKE_AGENT, "--behavior", "mcp-tool", "--report", reportPath],
+  });
+  runtime.provider.setEnv({ VIBE_ACP_BIN: process.execPath });
+
+  const system: Message = {
+    role: "system",
+    content: "Use the tools.",
+    toolsAdded: [
+      { name: "codemode", description: "Run code", parameters: { type: "object", properties: { code: { type: "string" } } } },
+    ],
+    timestamp: Date.now(),
+  };
+  const user: Message = { role: "user", content: "run it", timestamp: Date.now() };
+
+  try {
+    const first = doneMessage(
+      await collectEvents(runtime.provider.streamSimple!(fakeModel(), transcript([system, user]), {})),
+    );
+    assert.equal(first.stopReason, "toolUse");
+    const events = readFileSync(logPath, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+    // Without this wiring the bridge's own decisions never leave the HTTP layer,
+    // and a turn wedged on an escalated call has no record of what happened.
+    const accepted = events.filter((event) => event.event === "bridge.call");
+    assert.equal(accepted.length, 1, "the bridge reported the call it accepted");
+    assert.equal(accepted[0].tool, "codemode");
+    assert.equal(accepted[0].accepting, true);
+  } finally {
+    if (previousDebug === undefined) delete process.env.PI_VIBE_ACP_DEBUG;
+    else process.env.PI_VIBE_ACP_DEBUG = previousDebug;
+    await pool.reset();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("bridged tool results carry real image blocks and no flattening disclosure", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-vibe-mcp-image-"));
   const reportPath = join(dir, "report.json");

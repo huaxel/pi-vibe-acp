@@ -2216,6 +2216,10 @@ export class VibeSessionPool {
             ? ({ tool, chars, limit }) =>
                 options.onDisclosure!(toolResultTruncatedDisclosure(tool, chars, limit))
             : undefined,
+          // Bridge decisions — which call was accepted, which of them escalated,
+          // and whether a poll found its record — never leave the HTTP layer, so
+          // a turn stuck on an escalated call is otherwise undiagnosable.
+          onDebug: (event, data) => debugLog(event, data),
         });
         mcpBridge.setParkHandler(({ callId, toolName, args }) => {
           const session = sessionRef;
