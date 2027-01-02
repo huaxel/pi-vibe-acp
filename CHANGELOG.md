@@ -5,6 +5,10 @@
 - Forward the loopback bridge's own decisions (`bridge.call`, `bridge.escalate`,
   `bridge.poll`) to `PI_VIBE_ACP_DEBUG`, so a turn that comes back `STILL RUNNING`
   names the call ID and whether its record still exists.
+- Pin `ws` to 8.23.4 and `minimatch` to 11.0.33 through `overrides`: advisories
+  published against the versions the Pi SDK pulls in (high in `ws`, moderate in
+  `minimatch`) fail the dependency-advisory gate even though the tree is
+  unchanged.
 
 ## [0.13.2] - 2026-12-30
 
