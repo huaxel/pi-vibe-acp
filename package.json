@@ -76,6 +76,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@juanbenjumea/pi-agent-runtime": "0.5.0"
+    "@juanbenjumea/pi-agent-runtime": "0.5.1"
   }
 }
