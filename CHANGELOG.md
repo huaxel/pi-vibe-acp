@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.13.3] - 2027-01-02
 
 - Adopt `@juanbenjumea/pi-agent-runtime` 0.5.1 so escalated loopback bridge
   calls survive an agent recycling its Streamable HTTP MCP session mid-turn
