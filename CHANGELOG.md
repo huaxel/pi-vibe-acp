@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.13.4] - 2027-01-02
 
 - Report the prompt-cache share Vibe measured in Pi's `usage` for `vibe/*` turns
   instead of a hard `cacheRead: 0`, so the footer's cache hit rate and anything
